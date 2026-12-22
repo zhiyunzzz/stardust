@@ -1,6 +1,6 @@
 # PROGRESS
 
-- **Current State**：`main` 分支（基线 `4cb2322 docs: baseline before Slice 1`）；**S1a 已实现并通过最终本地验证；plan-reviewer 复审 `PASS`（首轮 2 个 Blocker 已关闭）；其 PASS 附带的 4 条 Minor 建议也已全部落盘，待 reviewer 终审确认后提交**。S1a 文件已 stage、未 commit；S1b 未获放行、未开始。
+- **Current State**：`main` 分支；**S1a 已提交 `1b71d2b`**（`feat(s1a): scaffold Gradle app with deep-space visual foundation`）；plan-reviewer 终审 `PASS`（首轮 2 个 Blocker 已关闭，4 条 Minor 也已全部落盘并复核）；**待人类 Gate 2 验收**。工作区干净；S1b 未获放行、未开始。
 - **Completed Slices**：无已验收切片（S1a 待人类 Gate 2 验收）。
 - **S1a Scope Landed（本轮）**：
   - 构建：AGP 9.5.3 内置 Kotlin + 显式 KGP 2.3.20 + Compose 插件 2.3.20 + KSP 2.3.15；Gradle 9.6.0 wrapper；`compileSdk 37.1`（`release(37) { minorApiLevel = 1 }`）、`minSdk 26`、`targetSdk 35`、`namespace/applicationId com.stardust.app`；`libs.versions.toml` 锁 Compose BOM 2026.12.00、Room 2.8.5（S1b 接 KSP）；无 Ktor/Hilt/Koin。
@@ -16,5 +16,5 @@
   - 本机工具链：JDK 17.0.21.1（`C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`）；`D:\Android\Sdk`（platform-tools 37.0.3、platforms/android-37.1、build-tools/37.0.0、cmdline-tools 24.0）；新 shell 需从用户环境变量取 `JAVA_HOME`/`ANDROID_HOME`/`ANDROID_SDK_ROOT`。
   - 曾将 `mipmap-anydpi-v26` 改为 `mipmap-anydpi` 后，增量打包的 `packaged_res` 残留旧目录导致 AAPT 报 `mipmap/ic_launcher not found`；`clean` 重建后通过（已解决，非代码问题）。
   - 已补 `res/xml/data_extraction_rules.xml` 与 `res/xml/backup_rules.xml`，`allowBackup=false` 且云备份/设备迁移排除全部域；`DataExtractionRules` warning 已清零。
-  - plan-reviewer 首轮 `BLOCKED` → 2 个 Blocker 修复后复审 `PASS`；PASS 的 Minor 已处理：Hairline 注释措辞、FilmGrain 非空 shader 断言、fixedDim 对比度对、AGENTS 回填。未提交 S1a；人类尚未 Gate 2 确认。
-- **Next Exact Step**：把最终 diff 发同一 `plan-reviewer` 终审确认 → `git commit`（S1a，含 PROGRESS 最终状态）→ Gate 2 精简汇报并停步。人类明确放行 S1b 前，不接触 Room/DAO/事务单测。
+  - plan-reviewer 首轮 `BLOCKED` → 2 个 Blocker 修复后复审 `PASS`；PASS 的 Minor 已处理并获终审 `PASS`：Hairline 注释措辞、FilmGrain 非空 shader 断言、fixedDim 对比度对、AGENTS 回填。S1a 已提交 `1b71d2b`；人类尚未 Gate 2 确认。
+- **Next Exact Step**：等待人类 Gate 2 验收 S1a。人类明确放行 S1b 前，不接触 Room/DAO/事务单测。
