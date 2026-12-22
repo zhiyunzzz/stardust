@@ -24,6 +24,7 @@
   - **图形与渲染**：**Jetpack Compose Canvas**（分层缓存，伪 3D 星空投影渲染）。
   - **局域网工作台（Slice 6 待 Gate 0 拍板）**：候选 **Ktor（CIO 嵌入式）** 或 **NanoHTTPD**（严禁提前引入）。
   - **版本真源**：Gradle Kotlin DSL；Kotlin、AGP、Compose BOM、Room 等版本号以 `gradle/libs.versions.toml` 为唯一真源（禁止擅自升级主版本或猜测版本号）。
+  - **测试依赖例外（人类 2026-12-22 批准）**：为在纯 JVM 单测里跑真实 SQLite，仅允许在 `app/src/test` 使用 **Robolectric 4.18.1**（`@Config(sdk = [35])`、`application = Application::class`）；纯逻辑测试仍保持纯 JVM。当前锁定 JDK 17，**不得把 Robolectric 的模拟 SDK 升到 API 36/37**（Robolectric 仅在 JDK 21+ 支持），除非先升级 JDK 21 并经人类批准。Robolectric 运行期需从 Maven Central 下载 `android-all-instrumented`（约 207 MB，可预热到 `~/.m2/repository`；缓存不入库）。
 - **核心目录边界**：
   - 单模块 `:app`（包名以 `app/build.gradle.kts` 的 `namespace` 为准）：
     - `app/src/main/.../data/`：Room Entity / DAO / Database、事务防环逻辑、Repository

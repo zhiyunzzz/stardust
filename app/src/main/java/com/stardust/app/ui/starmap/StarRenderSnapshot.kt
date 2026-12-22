@@ -1,0 +1,290 @@
+package com.stardust.app.ui.starmap
+
+import androidx.compose.runtime.Immutable
+import com.stardust.app.data.local.entity.StarEntity
+import com.stardust.app.data.local.entity.StarStatus
+import kotlin.math.ln
+import kotlin.math.min
+
+/** Normalized world-space position used by the star-map renderer. */
+@Immutable
+data class StarRenderPoint(val x: Float, val y: Float)
+
+/** A directed parent -> child link that should be drawn in the star map. */
+@Immutable
+data class StarRenderEdge(val parentId: String, val childId: String)
+
+/**
+ * One star with every aggregate the Canvas layer needs, computed once per
+ * snapshot (DESIGN_SYSTEM.md §6.1/§6.4, GATE1_PLAN.md §3 "StarRenderSnapshot").
+ *
+ * [parentId] is the *effective* parent after corrupt links have been broken:
+ * a dangling parent or the closing edge of a cycle is ignored and listed in
+ * [StarRenderSnapshot.brokenLinkChildIds]. [constellationCentroid] is non-null
+ * only for a named constellation anchor (n >= 3, non-blank name).
+ */
+@Immutable
+data class StarRenderNode(
+    val id: String,
+    val parentId: String?,
+    val categoryId: String?,
+    val shortTitle: String,
+    val constellationName: String?,
+    val constellationCentroid: StarRenderPoint?,
+    val status: StarStatus,
+    val depth: Int,
+    val descendantCount: Int,
+    val coreRadiusDp: Float,
+    val isDimmed: Boolean,
+    val posX: Float,
+    val posY: Float,
+    val isManualPos: Boolean,
+) {
+    /** Star-size tier from DESIGN_SYSTEM.md §6.1: Lv.0 / Lv.1 / Lv.2 / Lv.3. */
+    val sizeLevel: Int
+        get() = when (descendantCount) {
+            0 -> 0
+            in 1..2 -> 1
+            in 3..5 -> 2
+            else -> 3
+        }
+}
+
+/**
+ * Immutable star-map render input for one frame.
+ *
+ * Built in a single iterative pass: O(V + E) time and memory, no recursive
+ * traversal and no per-frame tree walking. Malformed parent links never throw
+ * and never cause an infinite loop; they are degraded to roots and exposed via
+ * [brokenLinkChildIds] so the renderer can stay alive.
+ */
+@Immutable
+data class StarRenderSnapshot(
+    val nodes: List<StarRenderNode>,
+    val edges: List<StarRenderEdge>,
+    val byId: Map<String, StarRenderNode>,
+    /**
+     * IDs of child stars whose declared parent link was dropped (dangling
+     * parent, self-link, or the closing edge of a cycle). These stars render as
+     * roots. The set holds child ids, not parent ids.
+     */
+    val brokenLinkChildIds: Set<String>,
+    val generatedAtMillis: Long,
+) {
+    val isEmpty: Boolean get() = nodes.isEmpty()
+
+    val totalCount: Int get() = nodes.size
+
+    val hasBrokenLinks: Boolean get() = brokenLinkChildIds.isNotEmpty()
+
+    companion object {
+        /** Short title: first non-blank line, at most this many Unicode code points. */
+        const val SHORT_TITLE_MAX_CODE_POINTS = 13
+
+        /** "超过 30 天未互动" — strictly greater than this threshold. */
+        const val DEFAULT_DIM_AFTER_MILLIS: Long = 30L * 24 * 60 * 60 * 1000
+
+        /** `Lv.2` requires at least 3 descendants (n >= 3). */
+        const val MIN_CONSTELLATION_DESCENDANTS = 3
+
+        const val MAX_CORE_RADIUS_DP: Float = 11.5f
+        private const val BASE_CORE_RADIUS_DP = 3.0
+        private const val RADIUS_PER_LN = 2.85
+        private const val ELLIPSIS = "\u2026"
+
+        /**
+         * Build a render snapshot from a list of stars.
+         *
+         * @param nowMillis time base for [StarRenderNode.isDimmed]; callers refresh
+         * the snapshot on foreground/resume/timer so the 30-day window stays honest.
+         */
+        fun build(
+            stars: List<StarEntity>,
+            nowMillis: Long,
+            dimAfterMillis: Long = DEFAULT_DIM_AFTER_MILLIS,
+        ): StarRenderSnapshot {
+            if (stars.isEmpty()) {
+                return StarRenderSnapshot(
+                    nodes = emptyList(),
+                    edges = emptyList(),
+                    byId = emptyMap(),
+                    brokenLinkChildIds = emptySet(),
+                    generatedAtMillis = nowMillis,
+                )
+            }
+
+            // 1. De-duplicate by id while preserving input order (DB guarantees
+            // uniqueness; this keeps the builder total even on hostile input).
+            val uniqueStars = ArrayList<StarEntity>(stars.size)
+            val indexById = HashMap<String, Int>(stars.size * 2)
+            for (star in stars) {
+                if (indexById.containsKey(star.id)) continue
+                indexById[star.id] = uniqueStars.size
+                uniqueStars.add(star)
+            }
+            val count = uniqueStars.size
+
+            // 2. Resolve declared parents to indices; -1 = root or missing parent.
+            val declaredParent = IntArray(count) { index ->
+                val parentId = uniqueStars[index].parentId
+                if (parentId == null) -1 else indexById[parentId] ?: -1
+            }
+
+            // 3. Iterative cycle-breaking. 0 = unvisited, 1 = on current walk,
+            // 2 = done. The closing edge of a cycle is dropped by turning the
+            // last node of the walk into a root; every node is visited once.
+            val effectiveParent = IntArray(count) { -1 }
+            val broken = LinkedHashSet<String>()
+            val state = IntArray(count)
+            val path = IntArray(count)
+            for (start in 0 until count) {
+                if (state[start] != 0) continue
+                var length = 0
+                var current = start
+                while (current >= 0 && state[current] == 0) {
+                    state[current] = 1
+                    path[length++] = current
+                    current = declaredParent[current]
+                }
+                val closesCycle = current >= 0 && state[current] == 1
+                for (position in 0 until length) {
+                    val index = path[position]
+                    state[index] = 2
+                    val declared = declaredParent[index]
+                    effectiveParent[index] = declared
+                    // A declared parent that does not exist is ignored.
+                    if (declared < 0 && uniqueStars[index].parentId != null) {
+                        broken.add(uniqueStars[index].id)
+                    }
+                }
+                if (closesCycle) {
+                    val closing = path[length - 1]
+                    effectiveParent[closing] = -1
+                    broken.add(uniqueStars[closing].id)
+                }
+            }
+
+            // 4. Children adjacency + roots, then BFS for depth and reverse order.
+            val children = Array(count) { mutableListOf<Int>() }
+            val roots = ArrayList<Int>()
+            for (index in 0 until count) {
+                val parent = effectiveParent[index]
+                if (parent >= 0) children[parent].add(index) else roots.add(index)
+            }
+            val bfsOrder = IntArray(count)
+            val depth = IntArray(count) { -1 }
+            var tail = 0
+            for (root in roots) {
+                depth[root] = 0
+                bfsOrder[tail++] = root
+            }
+            var head = 0
+            while (head < tail) {
+                val parent = bfsOrder[head++]
+                val childDepth = depth[parent] + 1
+                for (child in children[parent]) {
+                    depth[child] = childDepth
+                    bfsOrder[tail++] = child
+                }
+            }
+            check(tail == count) { "cycle-breaking produced an unreachable star; this is a bug" }
+
+            // 5. Reverse BFS accumulation: subtree size + positional sums.
+            val subtreeSize = IntArray(count) { 1 }
+            val sumX = DoubleArray(count) { uniqueStars[it].posX }
+            val sumY = DoubleArray(count) { uniqueStars[it].posY }
+            for (position in count - 1 downTo 0) {
+                val index = bfsOrder[position]
+                val parent = effectiveParent[index]
+                if (parent >= 0) {
+                    subtreeSize[parent] += subtreeSize[index]
+                    sumX[parent] += sumX[index]
+                    sumY[parent] += sumY[index]
+                }
+            }
+
+            // 6. Materialise nodes in the original input order; edges in input order.
+            val nodes = ArrayList<StarRenderNode>(count)
+            for (index in 0 until count) {
+                val star = uniqueStars[index]
+                val descendants = subtreeSize[index] - 1
+                val namedAnchor = descendants >= MIN_CONSTELLATION_DESCENDANTS &&
+                    !star.constellationName.isNullOrBlank()
+                val centroid = if (namedAnchor) {
+                    val size = subtreeSize[index].toDouble()
+                    StarRenderPoint(
+                        x = (sumX[index] / size).toFloat(),
+                        y = (sumY[index] / size).toFloat(),
+                    )
+                } else {
+                    null
+                }
+                val parentIndex = effectiveParent[index]
+                nodes.add(
+                    StarRenderNode(
+                        id = star.id,
+                        parentId = if (parentIndex >= 0) uniqueStars[parentIndex].id else null,
+                        categoryId = star.categoryId,
+                        shortTitle = shortTitleOf(star.content),
+                        constellationName = star.constellationName,
+                        constellationCentroid = centroid,
+                        status = star.status,
+                        depth = depth[index],
+                        descendantCount = descendants,
+                        coreRadiusDp = coreRadiusDpFor(descendants),
+                        isDimmed = star.status == StarStatus.RAW &&
+                            descendants == 0 &&
+                            nowMillis - star.lastInteractedAt > dimAfterMillis,
+                        posX = star.posX.toFloat(),
+                        posY = star.posY.toFloat(),
+                        isManualPos = star.isManualPos,
+                    ),
+                )
+            }
+            val edges = ArrayList<StarRenderEdge>(count - roots.size)
+            for (index in 0 until count) {
+                val parentIndex = effectiveParent[index]
+                if (parentIndex >= 0) {
+                    edges.add(
+                        StarRenderEdge(
+                            parentId = uniqueStars[parentIndex].id,
+                            childId = uniqueStars[index].id,
+                        ),
+                    )
+                }
+            }
+            val byId = LinkedHashMap<String, StarRenderNode>(count * 2)
+            for (node in nodes) byId[node.id] = node
+
+            return StarRenderSnapshot(
+                nodes = nodes,
+                edges = edges,
+                byId = byId,
+                brokenLinkChildIds = broken,
+                generatedAtMillis = nowMillis,
+            )
+        }
+
+        /** `min(11.5, 3.0 + 2.85 * ln(1 + n))`, DESIGN_SYSTEM.md §6.1. */
+        fun coreRadiusDpFor(descendantCount: Int): Float {
+            val safeCount = descendantCount.coerceAtLeast(0)
+            val raw = BASE_CORE_RADIUS_DP + RADIUS_PER_LN * ln(1.0 + safeCount)
+            return min(MAX_CORE_RADIUS_DP.toDouble(), raw).toFloat()
+        }
+
+        /**
+         * First non-blank line, trimmed, truncated to 13 Unicode code points
+         * with an ellipsis. Operates on code points (never UTF-16 units), so a
+         * surrogate pair is never split.
+         */
+        fun shortTitleOf(content: String): String {
+            val firstLine = content.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            if (firstLine.isEmpty()) return ""
+            if (firstLine.codePointCount(0, firstLine.length) <= SHORT_TITLE_MAX_CODE_POINTS) {
+                return firstLine
+            }
+            val end = firstLine.offsetByCodePoints(0, SHORT_TITLE_MAX_CODE_POINTS)
+            return firstLine.substring(0, end) + ELLIPSIS
+        }
+    }
+}

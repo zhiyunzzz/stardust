@@ -116,6 +116,7 @@ class CategoryRepositoryTest {
         assertEquals(4, stars.getAll().size)
 
         assertEquals(f1.copy(focusCategoryId = null), focus.getById("f1"))
+        assertNull("focus_sessions.focus_category_id must be scrubbed", focus.getById("f1")?.focusCategoryId)
         assertEquals(f2, focus.getById("f2"))
         assertEquals(f3, focus.getById("f3"))
         assertEquals(3, focus.getAll().size)

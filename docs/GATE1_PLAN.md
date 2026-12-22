@@ -1,8 +1,8 @@
 # 星屑（Stardust）— Gate 1 架构方案定稿（GATE1_PLAN.md）
 
-> **状态**：`APPROVED（Gate 1 已获人类放行；S1a 已通过 Gate 2；S1b 已通过 plan-reviewer 复审并提交 b5932cd，待人类 Gate 2 验收）`
+> **状态**：`APPROVED（Gate 1 已获人类放行；S1a、S1b 已通过 Gate 2 验收；S1c 已放行，进行中，待 Gate 2）`
 > **参考真源**：[DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) · [research_notes.md](./research_notes.md)  
-> **当前约束**：仅推进已放行的 Slice 1（S1b）；S1c 与 Slice 2–7 未另行确认前不得越界。
+> **当前约束**：仅推进已放行的 Slice 1（S1c）；Slice 2–7 未另行确认前不得越界。
 
 ---
 
@@ -260,7 +260,7 @@ IDLE
 
 | 切片 | 拆分与核心交付 | 核心验收标准（AC） |
 | :--- | :--- | :--- |
-| **Slice 1** | **S1a**：Gradle Kotlin DSL、`libs.versions.toml`（锁 AGP `9.5.3`、KSP `2.3.15`、Compose BOM `2026.12.00`、Room `2.8.5`）、`.gitignore`（保留追踪 `app/schemas/`）、Adaptive Icon + Monochrome 层、深空/暗红夜视自定义 `ColorScheme`（剥离默认 M3 紫调）、固定种子 **`256×256px` 最近邻微噪点（`TileMode.Repeated`、`FilterQuality.None` / `isFilterBitmap = false`、Alpha `0.025`，仅启动生成一次缓存）**、`Dp.Hairline`、`1.25dp` 细线图标；**S1b**：Room 3 表（`RESTRICT` 外键、`exportSchema = true` + `room.schemaLocation`）、DAO、事务（防环、逆深度分层删星、上挂与删分类同步 `updated_at`/`version++`、纯复燃不动 `version`）+ JVM 单测；**S1c**：3 个 Repository、$O(V+E)$ `StarRenderSnapshot` 聚合（含 Unicode 代码点安全截断）、`core/capture` & `core/export` 接口骨架、`AppContainer` | 真实构建/单测/Lint 通过；`app/schemas/` 生成 v1 JSON；空库、15 层深树、成环拒绝、逆深度批删、上挂/删分类 `version++`、纯复燃不动 `version`、Unicode/Emoji/换行/引号单测全绿；实测验证 `compileSdk = 37.1（minorApiLevel = 1）` 与 KSP `2.3.15` 兼容性 |
+| **Slice 1** | **S1a**：Gradle Kotlin DSL、`libs.versions.toml`（锁 AGP `9.5.3`、KSP `2.3.15`、Compose BOM `2026.12.00`、Room `2.8.5`）、`.gitignore`（保留追踪 `app/schemas/`）、Adaptive Icon + Monochrome 层、深空/暗红夜视自定义 `ColorScheme`（剥离默认 M3 紫调）、固定种子 **`256×256px` 最近邻微噪点（`TileMode.Repeated`、`FilterQuality.None` / `isFilterBitmap = false`、Alpha `0.025`，仅启动生成一次缓存）**、`Dp.Hairline`、`1.25dp` 细线图标；**S1b**：Room 3 表（`RESTRICT` 外键、`exportSchema = true` + `room.schemaLocation`）、DAO、事务（防环、逆深度分层删星、上挂与删分类同步 `updated_at`/`version++`、纯复燃不动 `version`）+ JVM 单测；**S1b 提前落地（已获人类确认）**：3 个 Repository（`StarRepository` / `CategoryRepository` / `FocusRepository`）；**S1c**：$O(V+E)$ `StarRenderSnapshot` 聚合（含 Unicode 代码点安全截断）、`core/capture` & `core/export` 接口骨架、`AppContainer` | 真实构建/单测/Lint 通过；`app/schemas/` 生成 v1 JSON；空库、15 层深树、成环拒绝、逆深度批删、上挂/删分类 `version++`、纯复燃不动 `version`、Unicode/Emoji/换行/引号单测全绿；实测验证 `compileSdk = 37.1（minorApiLevel = 1）` 与 KSP `2.3.15` 兼容性 |
 | **Slice 2** | Compose `Canvas` 双层星空（90–130 背景星尘 + 多层光衰主星）、三维正交状态、银白未分类与 5 组矿物色、物理 `1px` 天球刻度、中文 `11.5sp` 星座注记、30 天暗化/复燃（含前台恢复/周期刷新）、减动效降级、质心缩放/双击重置/偏离才显右下角 `Fit All`/长按拖星 4s Undo（仍 `version++`）、详情抽屉（**`展开大纲` 仅 `n >= 1`、`命名星座` 仅 `n >= 3`**）、独立展平大纲子页、3 选项删除弹窗 | `360dp` 窄屏顶栏 4 图标热区 `48dp`、间距 `0dp` 不挤压；`Fit All` 与底栏 `+` 同水平中线；`tnum` 覆盖顶栏总数/后代计数/时长/刻度/时钟；无含文字 Sheet 直接 `Modifier.blur()`；返回键严格逐层退；Canvas 线宽 `>= 1px`；150+ 星拖动/缩放流畅 |
 | **Slice 3** | 底部 `+` 秒记浮层（自动聚焦、与 `QuickCaptureActivity` 共用草稿防双提交、可选分类色点**默认全不选/再点取消/尾端 `+` 新建分类且不叠 >2 层 Sheet**、默认折叠父星挂载、静默 `RAW`）、独立分类管理子页、落笔成星贝塞尔粒子与光丝生长动画、仅 `BuildConfig.DEBUG` 可见的 50/150 星随机时间跨度造数与 `is_debug_seed` 清理 | 删分类后星点零丢失、`version++` 且无缝褪回银白 `#D8DCE4`；Release 变体不含压测入口 |
 | **Slice 4** | 透明 `QuickCaptureActivity`（`excludeFromRecents` + `enableEdgeToEdge()` + `windowSoftInputMode="adjustResize"` + `navigationBarsPadding()`/`imePadding()` union 防双重 padding）、静态 App Shortcut + `requestPinShortcut`（含 `INSTALL_SHORTCUT`、回调感知与国行 ROM 提示）、`TileService`（API 34+ `PendingIntent` + `FLAG_IMMUTABLE` + `unlockAndRun`，API `< 34` 兼容回退）、轻量 `ACTION_SEND`（`text/plain`）文本接收 | 快捷方式/磁贴冷热唤起键盘无遮挡无闪烁无双留白；API 34+ 磁贴无废弃 API 或 BAL 拦截 |

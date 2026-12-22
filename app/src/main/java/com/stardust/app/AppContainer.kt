@@ -1,0 +1,27 @@
+package com.stardust.app
+
+import android.content.Context
+import com.stardust.app.data.local.StardustDatabase
+import com.stardust.app.data.repository.CategoryRepository
+import com.stardust.app.data.repository.FocusRepository
+import com.stardust.app.data.repository.StarRepository
+
+/**
+ * Manual dependency container for the process (no Hilt/Koin).
+ *
+ * Owned by [StardustApp]. Everything is lazy so application startup never opens
+ * the Room database on the main thread; the database and all repositories share
+ * the same process-scoped instance. Later slices add prefs, clock and the focus
+ * state holder here.
+ */
+class AppContainer(context: Context) {
+    private val appContext: Context = context.applicationContext
+
+    val database: StardustDatabase by lazy { StardustDatabase.create(appContext) }
+
+    val starRepository: StarRepository by lazy { StarRepository(database) }
+
+    val categoryRepository: CategoryRepository by lazy { CategoryRepository(database) }
+
+    val focusRepository: FocusRepository by lazy { FocusRepository(database) }
+}
