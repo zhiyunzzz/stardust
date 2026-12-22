@@ -1,20 +1,22 @@
 # PROGRESS
 
-- **Current State**：`main` 分支；**S1a 已提交 `1b71d2b`**（`feat(s1a): scaffold Gradle app with deep-space visual foundation`）；plan-reviewer 终审 `PASS`（首轮 2 个 Blocker 已关闭，4 条 Minor 也已全部落盘并复核）；**待人类 Gate 2 验收**。工作区干净；S1b 未获放行、未开始。
-- **Completed Slices**：无已验收切片（S1a 待人类 Gate 2 验收）。
-- **S1a Scope Landed（本轮）**：
-  - 构建：AGP 9.5.3 内置 Kotlin + 显式 KGP 2.3.20 + Compose 插件 2.3.20 + KSP 2.3.15；Gradle 9.6.0 wrapper；`compileSdk 37.1`（`release(37) { minorApiLevel = 1 }`）、`minSdk 26`、`targetSdk 35`、`namespace/applicationId com.stardust.app`；`libs.versions.toml` 锁 Compose BOM 2026.12.00、Room 2.8.5（S1b 接 KSP）；无 Ktor/Hilt/Koin。
-  - 视觉基座：Deep Space / Night Vision 令牌（`ui/theme/Color.kt`、`Theme.kt`）；9 角色排版（`Type.kt`，数字/时钟/计数 `tnum`）；`Dp.Hairline`/`1f.toDp()`（`Hairline.kt`）；256×256 LCG 微噪点缓存（`FilmGrain.kt`）——`TileMode.Repeated` + 显式 `Paint.filterQuality = FilterQuality.None` + `Canvas.drawRect(Rect, Paint)` 最近邻；15 个 1.25dp 等宽线条图标（`StardustIcons.kt`，视觉 22dp、热区 48dp）；`FoundationPreview.kt` 空星空预览（主 + 按钮带 `hairlineStrong` 细圆环）；Adaptive Icon + Monochrome（`res/mipmap-anydpi/` + `res/drawable/ic_launcher_*.xml`）。
-  - 主题兜底：`StardustMaterialTypography`（15 角色）、`StardustMaterialShapes`（6/8/12/16/16dp），`MaterialTheme` 显式传入；`toColorScheme()` 填满全部 48 个 Material 3 角色（含 12 个 fixed 角色），均来自星屑调色板，无基线紫。
-  - 测试：**7 个测试类 / 39 条 JVM 单测**（`app/src/test/java/com/stardust/app/...`）；含 `MaterialColorSchemeTest`（含 `*FixedDim`×`on*FixedVariant` 对比度对）、`FilmGrainTest`（`FilterQuality.None` + 非空 shader 写入断言）。`AGENTS.md` 已按约定回填 `com.stardust.app/.MainActivity`。
-- **Verification（最终版；日志 `C:\Users\Lenovo\AppData\Local\Temp\sd-build\*-final2.log` 与 `test-minor2.log`）**：
-  - `.\gradlew.bat testDebugUnitTest` → **PASS**：BUILD SUCCESSFUL in 8s；7 suites / 39 tests / 0 failures / 0 errors / 0 skipped；无编译警告。
-  - `.\gradlew.bat assembleDebug` → **PASS**：BUILD SUCCESSFUL in 4s；APK `app/build/outputs/apk/debug/app-debug.apk` 13,555,312 bytes，sha256 `8EE1F0C05F44FC505A80D018B2FDD9F06F074F0934685F52E9C9B6EFE36994DC`。
-  - `.\gradlew.bat lintDebug` → **PASS**：BUILD SUCCESSFUL in 35s；**0 errors / 3 warnings**（`OldTargetApi`、`AndroidGradlePluginVersion`、`NewerVersionAvailable`，均系规格锁版，不阻断）。
-  - 真机烟雾：**NOT_RUN**（`adb devices` 无在线设备，未装模拟器；`installDebug` 未执行）。
+- **Current State**：`main` 分支；S1a 已通过人类 Gate 2 并提交（`1b71d2b`、`72975f7`）；**S1b 已通过 plan-reviewer 复审（PASS，无 Blocker），待提交 / 人类 Gate 2 验收**；未进入 S1c。
+- **Completed Slices**：
+  - S1a（已验收，2026-12-22）：工程骨架 + 深空 / 暗红夜视视觉基座；7 suites / 39 tests；lint 0 errors / 3 spec-locked warnings；commit `1b71d2b`。
+- **S1b Scope Landed（未提交）**：
+  - Room 2.8.5：`data/local/entity/`（CategoryEntity、StarEntity、FocusSessionEntity、StarStatus）；`StardustConverters`；`data/local/dao/`（StarDao、CategoryDao、FocusSessionDao）；`data/local/StardustDatabase.kt`（version=1、exportSchema=true、`@TypeConverters`，无 destructive fallback）；`data/repository/`（StarRepository、CategoryRepository、FocusRepository、StarDeleteMode）；`data/StardustDataExceptions.kt`。
+  - Schema：`app/schemas/com.stardust.app.data.local.StardustDatabase/1.json` 已生成并核对（identityHash `0a9361ac0d872d8cf3f48298ca0afe8a`；3 表、7 索引；`parent_id` `ON DELETE RESTRICT`、`category_id` 可空 `NO ACTION`；默认值与 GATE1_PLAN §3 DDL 一致）。
+  - 事务红线：`moveStar` 迭代回溯 + `visited` 防环、乐观锁 `expectedVersion`；`deleteStarCascade` BFS + `visited` + 逆层逐星 `DELETE`；仅删此星时直接子星上挂到被删星父级并写 `updated_at`、`version+1`；删分类事务将星 `category_id` 置 `NULL`（`updated_at`、`version+1`）、清 `focus_sessions.focus_category_id`、不删星；LANDED 回退清 `landed_at`；纯复燃只写 `last_interacted_at`；常规编辑 / 改父 / 摆位同步 `updated_at`、`last_interacted_at`、`version+1`。
+  - 测试：新增 5 个文件 / **26 条** Robolectric 真实 SQLite 单测（含 20 层深树、既有环两分支、防环、乐观锁冲突、模式 A 上挂、模式 B 逆层删、RESTRICT 负例、中间失败整事务回滚、纯复燃、LANDED 回退、删分类、focus FK、schema 对照）。
+  - 构建：Room runtime/ktx/compiler + KSP `room.schemaLocation`；`testImplementation` Robolectric 4.18.1（用户指定）；无 Ktor/Hilt/Koin。
+- **Verification（S1b，日志均在 `C:\Users\Lenovo\AppData\Local\Temp\sd-build\`）**：
+  - `.\gradlew.bat testDebugUnitTest` → **PASS**：BUILD SUCCESSFUL in 12s；11 test files / **65 tests / 0 failures / 0 errors / 0 skipped**（`s1b-test-final.log`）。
+  - `.\gradlew.bat assembleDebug` → **PASS**：BUILD SUCCESSFUL in 1s（37 up-to-date）；APK `app/build/outputs/apk/debug/app-debug.apk` 13,416,688 bytes，sha256 `80C2CF464F0AA0E2339A2C0597AE9F83E05B1523211AF983242CB888642024EA`（`s1b-assemble-final.log`）。
+  - `.\gradlew.bat lintDebug` → **PASS**：BUILD SUCCESSFUL in 10s；**0 errors / 3 warnings**（`OldTargetApi`、`AndroidGradlePluginVersion`、`NewerVersionAvailable`，均系规格锁版，不阻断；`s1b-lint-final.log`）。
+  - 真机烟雾：**NOT_RUN**（`adb devices` 无在线设备；未装模拟器；留待 S2 真机星图一起验）。
 - **Known Issues / Constraints**：
-  - 本机工具链：JDK 17.0.21.1（`C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`）；`D:\Android\Sdk`（platform-tools 37.0.3、platforms/android-37.1、build-tools/37.0.0、cmdline-tools 24.0）；新 shell 需从用户环境变量取 `JAVA_HOME`/`ANDROID_HOME`/`ANDROID_SDK_ROOT`。
-  - 曾将 `mipmap-anydpi-v26` 改为 `mipmap-anydpi` 后，增量打包的 `packaged_res` 残留旧目录导致 AAPT 报 `mipmap/ic_launcher not found`；`clean` 重建后通过（已解决，非代码问题）。
-  - 已补 `res/xml/data_extraction_rules.xml` 与 `res/xml/backup_rules.xml`，`allowBackup=false` 且云备份/设备迁移排除全部域；`DataExtractionRules` warning 已清零。
-  - plan-reviewer 首轮 `BLOCKED` → 2 个 Blocker 修复后复审 `PASS`；PASS 的 Minor 已处理并获终审 `PASS`：Hairline 注释措辞、FilmGrain 非空 shader 断言、fixedDim 对比度对、AGENTS 回填。S1a 已提交 `1b71d2b`；人类尚未 Gate 2 确认。
-- **Next Exact Step**：等待人类 Gate 2 验收 S1a。人类明确放行 S1b 前，不接触 Room/DAO/事务单测。
+  - Robolectric 4.18.1 运行期需要 `org.robolectric:android-all-instrumented:15-robolectric-14663667-2-i7`（~207 MB）。本机已从 Aliyun 镜像预热至 `C:\Users\Lenovo\.m2\repository\org\robolectric\...` 并核对 SHA-512；该文件不在仓库内。其它机器 / 清缓存后首次跑 S1b 测试需从 Maven Central（或自换镜像）下载；项目内 `robolectric.dependency.repo.url` 仍指 Maven Central。
+  - **范围说明（Gate 2 向用户明示）**：3 个 Repository 随 S1b 一并落地（`GATE1_PLAN.md:263` 原列在 S1c；S1c 仍剩 `StarRenderSnapshot`、`core/capture`、`core/export`、`AppContainer`）；`testImplementation` 的 Robolectric 4.18.1 不在 Gate 1 依赖清单，是用户指定；S1b 的 4 个测试类跑 Robolectric 真实 SQLite，与 `AGENTS.md` §2「纯 JVM 单测」字面有出入，实现与覆盖无问题。
+  - 乐观锁入参目前只有 `moveStar` 有 `expectedVersion`；其它写方法 version 自增，S7 前需补 CAS 或上层事务内 read-check-write。Undo 复用 `setPosition`（每次 `version++`），S2 接 4s Undo 时补专用用例。
+  - plan-reviewer 指出测试缺口已补 2 条（中间失败整事务回滚、既有环不含被移星的 visited 分支）；生产代码零改动。规格锁版同上；未跑真机；S1b 尚未提交。
+- **Next Exact Step**：提交 S1b 代码 + schema + 测试 + 本文件，再补一条 docs 状态提交并确认工作区干净 → 向人类汇报 S1b Gate 2，等放行 S1c。
