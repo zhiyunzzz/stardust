@@ -1,6 +1,6 @@
 # 星屑（Stardust）— Gate 1 架构方案定稿（GATE1_PLAN.md）
 
-> **状态**：`APPROVED（Gate 1 已获人类放行；S1a 已通过 Gate 2；S1b 已通过 plan-reviewer 复审，待提交与 Gate 2 验收）`
+> **状态**：`APPROVED（Gate 1 已获人类放行；S1a 已通过 Gate 2；S1b 已通过 plan-reviewer 复审并提交 b5932cd，待人类 Gate 2 验收）`
 > **参考真源**：[DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md) · [research_notes.md](./research_notes.md)  
 > **当前约束**：仅推进已放行的 Slice 1（S1b）；S1c 与 Slice 2–7 未另行确认前不得越界。
 

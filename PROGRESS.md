@@ -1,9 +1,9 @@
 # PROGRESS
 
-- **Current State**：`main` 分支；S1a 已通过人类 Gate 2 并提交（`1b71d2b`、`72975f7`）；**S1b 已通过 plan-reviewer 复审（PASS，无 Blocker），待提交 / 人类 Gate 2 验收**；未进入 S1c。
+- **Current State**：`main` 分支；S1a 已通过人类 Gate 2 并提交（`1b71d2b`、`72975f7`）；**S1b 已通过 plan-reviewer 复审（PASS，无 Blocker）并提交（`b5932cd`），待人类 Gate 2 验收**；未进入 S1c。
 - **Completed Slices**：
   - S1a（已验收，2026-12-22）：工程骨架 + 深空 / 暗红夜视视觉基座；7 suites / 39 tests；lint 0 errors / 3 spec-locked warnings；commit `1b71d2b`。
-- **S1b Scope Landed（未提交）**：
+- **S1b Scope Landed（commit `b5932cd`）**：
   - Room 2.8.5：`data/local/entity/`（CategoryEntity、StarEntity、FocusSessionEntity、StarStatus）；`StardustConverters`；`data/local/dao/`（StarDao、CategoryDao、FocusSessionDao）；`data/local/StardustDatabase.kt`（version=1、exportSchema=true、`@TypeConverters`，无 destructive fallback）；`data/repository/`（StarRepository、CategoryRepository、FocusRepository、StarDeleteMode）；`data/StardustDataExceptions.kt`。
   - Schema：`app/schemas/com.stardust.app.data.local.StardustDatabase/1.json` 已生成并核对（identityHash `0a9361ac0d872d8cf3f48298ca0afe8a`；3 表、7 索引；`parent_id` `ON DELETE RESTRICT`、`category_id` 可空 `NO ACTION`；默认值与 GATE1_PLAN §3 DDL 一致）。
   - 事务红线：`moveStar` 迭代回溯 + `visited` 防环、乐观锁 `expectedVersion`；`deleteStarCascade` BFS + `visited` + 逆层逐星 `DELETE`；仅删此星时直接子星上挂到被删星父级并写 `updated_at`、`version+1`；删分类事务将星 `category_id` 置 `NULL`（`updated_at`、`version+1`）、清 `focus_sessions.focus_category_id`、不删星；LANDED 回退清 `landed_at`；纯复燃只写 `last_interacted_at`；常规编辑 / 改父 / 摆位同步 `updated_at`、`last_interacted_at`、`version+1`。
@@ -18,5 +18,5 @@
   - Robolectric 4.18.1 运行期需要 `org.robolectric:android-all-instrumented:15-robolectric-14663667-2-i7`（~207 MB）。本机已从 Aliyun 镜像预热至 `C:\Users\Lenovo\.m2\repository\org\robolectric\...` 并核对 SHA-512；该文件不在仓库内。其它机器 / 清缓存后首次跑 S1b 测试需从 Maven Central（或自换镜像）下载；项目内 `robolectric.dependency.repo.url` 仍指 Maven Central。
   - **范围说明（Gate 2 向用户明示）**：3 个 Repository 随 S1b 一并落地（`GATE1_PLAN.md:263` 原列在 S1c；S1c 仍剩 `StarRenderSnapshot`、`core/capture`、`core/export`、`AppContainer`）；`testImplementation` 的 Robolectric 4.18.1 不在 Gate 1 依赖清单，是用户指定；S1b 的 4 个测试类跑 Robolectric 真实 SQLite，与 `AGENTS.md` §2「纯 JVM 单测」字面有出入，实现与覆盖无问题。
   - 乐观锁入参目前只有 `moveStar` 有 `expectedVersion`；其它写方法 version 自增，S7 前需补 CAS 或上层事务内 read-check-write。Undo 复用 `setPosition`（每次 `version++`），S2 接 4s Undo 时补专用用例。
-  - plan-reviewer 指出测试缺口已补 2 条（中间失败整事务回滚、既有环不含被移星的 visited 分支）；生产代码零改动。规格锁版同上；未跑真机；S1b 尚未提交。
-- **Next Exact Step**：提交 S1b 代码 + schema + 测试 + 本文件，再补一条 docs 状态提交并确认工作区干净 → 向人类汇报 S1b Gate 2，等放行 S1c。
+  - plan-reviewer 指出测试缺口已补 2 条（中间失败整事务回滚、既有环不含被移星的 visited 分支）；生产代码零改动；复审 `PASS confirmed`。规格锁版同上；未跑真机。
+- **Next Exact Step**：等人类完成 S1b Gate 2 验收并放行 S1c；放行前不写 S1c 代码。S1b 验证命令重跑环境见上（JDK/ANDROID_HOME 环境变量 + 预热 Robolectric jar）。
