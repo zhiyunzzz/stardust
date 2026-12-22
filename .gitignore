@@ -1,0 +1,44 @@
+# Local Android SDK / machine configuration
+local.properties
+
+# Secrets, signing material and credentials (never commit)
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+.env*
+*.pem
+*.key
+*.p12
+
+# Gradle / build output
+.gradle/
+**/.gradle/
+build/
+app/build/
+**/build/
+.kotlin/
+**/.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE / OS noise
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+
+# Compiled artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+
+# Keep Room exported schemas tracked (only real schema changes may touch app/schemas/)
+!app/schemas/
+!app/schemas/**
