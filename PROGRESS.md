@@ -1,21 +1,22 @@
 # PROGRESS
 
-- **Current State**：`main` 分支，HEAD `514e3fe`；S1a、S1b 已通过 Gate 2 验收并提交；**S1c 已落盘、三命令通过、plan-reviewer 初审 PASS（0 Blocker，Minor 已全部处理），待 reviewer 最终确认 + 提交 + S1c Gate 2**。未进入 S2。
+- **Current State**：`main` 分支，HEAD `6cf47c8`；S1a、S1b 已通过 Gate 2 验收并提交；**S1c 已提交（三命令通过、plan-reviewer 初审 + 最终确认 PASS），停在 S1c Gate 2 等用户验收**。未进入 S2。
 - **Completed Slices**：
   - S1a（Gate 2 PASS，2026-12-22）：工程骨架 + 深空 / 暗红夜视视觉基座；commit `1b71d2b`。
   - S1b（Gate 2 PASS，2026-12-22）：Room 3 表 + DAO + `@Transaction` + Schema v1（`1.json`，identityHash `0a9361ac...`）；Robolectric 真实 SQLite 单测；commit `b5932cd` + docs `514e3fe`。
+  - S1c（已提交，Gate 2 待验收，2026-12-22）：`StarRenderSnapshot`（纯迭代 O(V+E)）、`core/capture` / `core/export` 契约、`AppContainer` 手动 DI、文档同步；commit `6cf47c8`。
 - **Gate 2 裁决 / 延后待办（S1b 验收时人类裁定）**：
   - 接受 3 个 Repository（`StarRepository` / `CategoryRepository` / `FocusRepository`）随 S1b 提前落地；
   - 接受 Robolectric 4.18.1 为 `AGENTS.md` §2 显式例外（仅 app/src/test 真实 SQLite 单测；纯逻辑仍纯 JVM；JDK 17 下不得把 Robolectric SDK 升 API 36/37，已写入 §2）；
   - 乐观锁其余写方法的 CAS 前置校验延后至 **S7 LAN API**；Undo 专用单测延后至 **S2**。
-- **S1c Scope Landed（未提交）**：
+- **S1c Scope Landed（已提交 `6cf47c8`）**：
   - `ui/starmap/StarRenderSnapshot.kt`：纯迭代 O(V+E)（显式 BFS + 逆序累计；零递归）输出 `nodes`（`descendantCount` / `depth` / `sizeLevel` / `coreRadiusDp` / `isDimmed` / `constellationCentroid` / `shortTitle` 等）、`edges`、`byId`、`brokenLinkChildIds`（被丢弃父边的子星 id：悬空 / 自指 / 成环回边；这些星渲染为根）；30 天暗化（strict >，仅 RAW 叶）；Lv.2+ 命名星座质心；13 码点安全截断 + `…`。
   - `ui/starmap/StarRenderSnapshotTest.kt`：15 条纯 JVM 单测（空树、26 层深链、5001 层防爆栈、宽树、三节点环 + 尾巴、环外尾巴先入环、自指 / 悬空、重复 id 首次生效、CJK 13/14 截断、Emoji 代理对、30 天暗化、星座质心、字段 / 输入顺序、sizeLevel n=5/6 与半径 n=19 封顶）。
   - `core/capture/`：`CaptureSource`、`CapturePayload`、`AttachmentMeta`（schema 1）；`core/export/`：`ExportFormat`（MD / JSON / OFFLINE_HTML）、`ExportRequest`、`ExportArtifact`、`CreationExportAdapter`、`ImportConflictPolicy`、`ImportPreview`、`ImportValidation`、`JsonImportValidator`；**仅契约骨架，无实现逻辑**。`CoreContractsTest` 3 条纯 JVM。
   - `AppContainer.kt` + `StardustApp.container`：手动 DI 接线 Database + 3 Repositories（lazy）；无 Hilt / Koin。
   - 文档：`AGENTS.md` §2 Robolectric 例外与 API 35 / JDK 17 约束；`docs/GATE1_PLAN.md` header 与 Slice 1 行标清 3 Repository 已在 S1b 完成；`docs/DESIGN_SYSTEM.md:88` 短标题规则补充「跳过前导空行」。
   - S1b 自检：`CategoryRepositoryTest` 增显式 `assertNull(focus.getById("f1")?.focusCategoryId)`；Unicode / Emoji / 换行 / 引号往返用例已存在（`StarRepositoryTest.unicodeEmojiNewlinesQuotesBackslashes_roundTripExactly`）。
-- **plan-reviewer（S1c）**：初审 **PASS**，0 Blocker；Minor 全部处理：`brokenParentIds` → `brokenLinkChildIds` + KDoc 语义、DESIGN_SYSTEM.md:88 补「跳过前导空行」、补 3 条边界测试、在 Known Issues 记 S2 `isDimmed` 刷新约定。
+- **plan-reviewer（S1c）**：初审 **PASS**，0 Blocker；Minor 全部处理：`brokenParentIds` → `brokenLinkChildIds` + KDoc 语义、DESIGN_SYSTEM.md:88 补「跳过前导空行」、补 3 条边界测试、在 Known Issues 记 S2 `isDimmed` 刷新约定；**最终只读确认 PASS，无必改红线、无建议调整**。
 - **Verification（S1c 最终轮，日志 `C:\Users\Lenovo\AppData\Local\Temp\sd-build\`）**：
   - `.\gradlew.bat testDebugUnitTest` → **PASS**：13 test files / **83 tests / 0 failures / 0 errors / 0 skipped**，BUILD SUCCESSFUL in 12s（`s1c-test-4.log`）；Snapshot 15 条 + Contracts 3 条 = S1c 新 18 条，全纯 JVM、无 Robolectric。
   - `.\gradlew.bat assembleDebug` → **PASS**：BUILD SUCCESSFUL in 1s；APK 13,450,668 bytes，sha256 `8D1F5CF1EF5A66123C18DE3629FA5769E06FBBB1EC0E15ADAB674467FA91C5B5`（`s1c-assemble-2.log`）。
@@ -26,5 +27,5 @@
   - **S2 必须接 `isDimmed` 的 30 天刷新**（`ON_RESUME` / 前台 / 周期）；`StarRenderSnapshot` 只接收注入的 `nowMillis`。
   - Robolectric 4.18.1 运行期依赖 `android-all-instrumented`（~207 MB）；本机已预热到 `~/.m2/repository`，其它环境需联网下载；JDK 17 下不得升 Robolectric SDK 到 API 36/37。
   - 规格锁版：AGP 9.5.3 / 显式 KGP 2.3.20 / KSP 2.3.15 / Gradle 9.6.0 / Room 2.8.5。
-  - S1c 未提交；`StarRenderSnapshot` 只做数据准备，S2 才接 Canvas；`capture` / `export` 仅有契约。
-- **Next Exact Step**：`git add -A` 暂存 → 同一 `plan-reviewer` 最终确认 → 提交 S1c（建议 `feat(s1c): add render snapshot, core contracts and app container`）→ 停 **S1c Gate 2** 汇报，不自动进 S2。
+  - `StarRenderSnapshot` 只做数据准备，S2 才接 Canvas；`capture` / `export` 仅有契约、无实现。
+- **Next Exact Step**：等用户 **S1c Gate 2** 验收；通过后才进入 S2（真机星图），不自动推进。`6cf47c8` 为 S1c 提交，工作区应保持干净。
