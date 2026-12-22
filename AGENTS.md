@@ -38,13 +38,13 @@
   - 构建：`.\gradlew.bat assembleDebug`
   - 静态检查：`.\gradlew.bat lintDebug`
   - 单元测试：`.\gradlew.bat testDebugUnitTest`
-  - 真机烟雾测试：先运行 `adb devices` 确认真机在线；在线后再执行 `.\gradlew.bat installDebug` 与 `adb shell am start -n <namespace>/<MainActivity>`；无设备在线时在 `REPORT` 标注「未运行」。
+  - 真机烟雾测试：先运行 `adb devices` 确认真机在线；在线后再执行 `.\gradlew.bat installDebug` 与 `adb shell am start -n com.stardust.app/.MainActivity`；无设备在线时在 `REPORT` 标注「未运行」。
 - **禁改路径 / 敏感文件**：
   - 签名与本机凭证：`local.properties`、`*.jks`、`*.keystore`、`keystore.properties`、`google-services.json`、`.env*`
   - 构建与规则基线：`gradle/wrapper/*`、`gradle/libs.versions.toml`（未经 Gate 1 批准禁改）、`.githooks/*`、`.gitattributes`、已发布版本的 `app/schemas/*.json` 历史文件
   - 构建产物禁入库：`app/build/`、`.gradle/`、`build/`
 
-> 本节中 `<namespace>/<MainActivity>` 在 Slice 1 初始化完成后由 Agent 实测核对并回填。
+> Slice 1 初始化完成后已实测回填：`namespace`/`applicationId` = `com.stardust.app`，启动组件 = `com.stardust.app/.MainActivity`。
 
 ---
 
