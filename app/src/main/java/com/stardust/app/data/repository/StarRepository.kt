@@ -1,6 +1,7 @@
 package com.stardust.app.data.repository
 
 import androidx.room.withTransaction
+import com.stardust.app.core.debug.DebugSeedPlanner
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
@@ -200,6 +201,113 @@ class StarRepository(private val db: StardustDatabase) {
             starDao.restoreParentForUndo(childId, originalParentId, now)
         }
         true
+    }
+
+    /**
+     * Debug-only stress fixture: replace any previous debug rows with [count]
+     * planned rows, all flagged `is_debug_seed = 1`. Only the Debug settings
+     * entry calls this. User stars and categories are never touched.
+     */
+    suspend fun seedDebugStars(
+        count: Int,
+        now: Long,
+        seed: Long,
+        categoryIds: List<String> = emptyList(),
+    ): List<StarEntity> = db.withTransaction {
+        clearDebugSeedStarsInternal(now)
+        val rows = DebugSeedPlanner.plan(count, now, seed, categoryIds)
+        for (row in rows) starDao.insert(row)
+        rows
+    }
+
+    /**
+     * Remove every debug-seeded star. Non-debug stars survive: a user star whose
+     * parent was a debug row is re-attached to the nearest non-debug ancestor
+     * (normally the root, `null`) and keeps the regular version/timestamp bump.
+     * Debug rows are removed deepest-first with individual deletes so the
+     * `ON DELETE RESTRICT` FK is checked row by row. Pure iteration + visited.
+     */
+    suspend fun clearDebugSeedStars(now: Long): Int = db.withTransaction {
+        clearDebugSeedStarsInternal(now)
+    }
+
+    private suspend fun clearDebugSeedStarsInternal(now: Long): Int {
+        val all = starDao.getAll()
+        val debugIds = all.filter { it.isDebugSeed }.mapTo(HashSet()) { it.id }
+        if (debugIds.isEmpty()) return 0
+        val byId = all.associateBy { it.id }
+
+        // 1) Re-attach non-debug children that point directly at a debug row.
+        for (star in all) {
+            if (star.isDebugSeed) continue
+            val parentId = star.parentId ?: continue
+            if (parentId !in debugIds) continue
+            var cursor: String? = parentId
+            val seen = HashSet<String>()
+            while (cursor != null && cursor in debugIds && seen.add(cursor)) {
+                cursor = byId[cursor]?.parentId
+            }
+            if (cursor == star.id) cursor = null
+            starDao.reparentDirectChild(star.id, cursor, now)
+        }
+
+        val childrenByParent = HashMap<String, MutableList<String>>()
+        for (star in all) {
+            if (!star.isDebugSeed) continue
+            val parentId = star.parentId
+            if (parentId != null && parentId in debugIds) {
+                childrenByParent.getOrPut(parentId) { ArrayList() }.add(star.id)
+            }
+        }
+
+        // 2) Iterative BFS layers from debug roots; visited guards any bad link.
+        val visited = HashSet<String>()
+        val layers = ArrayList<ArrayList<String>>()
+        var frontier = all.asSequence()
+            .filter { it.isDebugSeed && (it.parentId == null || it.parentId !in debugIds) }
+            .mapTo(ArrayList()) { it.id }
+        while (frontier.isNotEmpty()) {
+            layers.add(frontier)
+            val next = ArrayList<String>()
+            for (id in frontier) {
+                if (!visited.add(id)) continue
+                childrenByParent[id]?.forEach { child -> if (child !in visited) next.add(child) }
+            }
+            frontier = next
+        }
+
+        var deleted = 0
+        for (layer in layers.asReversed()) {
+            for (id in layer) deleted += starDao.deleteById(id)
+        }
+
+        // Defensive fallback for an unreachable debug component: post-order via
+        // an explicit stack so children still leave before their parent.
+        val leftover = all.filter { it.isDebugSeed && it.id !in visited }
+        if (leftover.isNotEmpty()) {
+            val done = HashSet<String>()
+            val order = ArrayList<String>()
+            for (start in leftover) {
+                if (start.id in done) continue
+                val stack = ArrayDeque<Pair<String, Boolean>>()
+                val localSeen = HashSet<String>()
+                stack.addLast(start.id to false)
+                while (stack.isNotEmpty()) {
+                    val (id, expanded) = stack.removeLast()
+                    if (expanded) {
+                        if (done.add(id)) order.add(id)
+                        continue
+                    }
+                    if (!localSeen.add(id)) continue
+                    stack.addLast(id to true)
+                    childrenByParent[id]?.forEach { child ->
+                        if (child !in done) stack.addLast(child to false)
+                    }
+                }
+            }
+            for (id in order) deleted += starDao.deleteById(id)
+        }
+        return deleted
     }
 
     private suspend fun bumpThenLoad(rowCount: Int, id: String): StarEntity? =

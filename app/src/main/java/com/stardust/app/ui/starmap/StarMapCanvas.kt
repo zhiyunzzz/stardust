@@ -57,6 +57,8 @@ internal fun StarMapCanvas(
     selectedBranchIds: Set<String> = emptySet(),
     draggingId: String? = null,
     dragWorld: Offset? = null,
+    landingEffect: StarLandingEffect? = null,
+    landingOrigin: Offset? = null,
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -143,8 +145,8 @@ internal fun StarMapCanvas(
             val preview = dragWorld?.takeIf { draggingId != null }
             for (edge in scene.edges) {
                 val dragEdge = preview != null && (edge.parentId == draggingId || edge.childId == draggingId)
-                val fromWorld = if (dragEdge && edge.parentId == draggingId) preview!! else edge.from
-                val toWorld = if (dragEdge && edge.childId == draggingId) preview!! else edge.to
+                val fromWorld = if (dragEdge && edge.parentId == draggingId) preview else edge.from
+                val toWorld = if (dragEdge && edge.childId == draggingId) preview else edge.to
                 val edgeSelected = !selectionActive ||
                     (edge.parentId in selectedBranchIds && edge.childId in selectedBranchIds)
                 val brush = when {
@@ -170,7 +172,7 @@ internal fun StarMapCanvas(
             }
             for (glyph in scene.stars) {
                 val isDragging = preview != null && glyph.node.id == draggingId
-                val world = if (isDragging) preview!! else glyph.world
+                val world = if (isDragging) preview else glyph.world
                 val emphasis = when {
                     !selectionActive -> 1f
                     glyph.node.id in selectedBranchIds -> 1f
@@ -196,6 +198,148 @@ internal fun StarMapCanvas(
             labelStyle = labelStyle,
             textMeasurer = textMeasurer,
         )
+
+        // S3 landing feedback: one-shot light particles + parent→child light
+        // thread. Frozen (not drawn) when the system asks for reduced motion.
+        val effect = landingEffect
+        if (effect != null && motionEnabled) {
+            drawLandingEffect(
+                effect = effect,
+                origin = landingOrigin,
+                scene = scene,
+                viewport = viewport,
+                hairlinePx = hairlinePx,
+                densityPx = density.density,
+                nowNanos = motionTimeNanos.value,
+            )
+        }
+    }
+}
+
+/**
+ * Draws the short "落笔成星" effect in screen space using the same nano clock
+ * as the ambient motion. Callers only pass this while motion is enabled; the
+ * pure [StarLandingTimeline] is unit-tested separately.
+ */
+private fun DrawScope.drawLandingEffect(
+    effect: StarLandingEffect,
+    origin: Offset?,
+    scene: StarMapScene,
+    viewport: StarMapViewport,
+    hairlinePx: Float,
+    densityPx: Float,
+    nowNanos: Long,
+) {
+    val elapsed = StarLandingTimeline.elapsedMs(nowNanos, effect.startedAtNanos)
+    if (StarLandingTimeline.isFinished(elapsed)) return
+    val star = scene.stars.firstOrNull { it.node.id == effect.starId } ?: return
+    val target = Offset(
+        star.world.x * viewport.scale + viewport.offset.x,
+        star.world.y * viewport.scale + viewport.offset.y,
+    )
+    val growth = StarLandingTimeline.growthProgress(elapsed)
+    val travel = StarLandingTimeline.travelProgress(elapsed)
+    val hairline = hairlinePx.coerceAtLeast(1f)
+    val warm = StarSpectrum.Uncategorized
+
+    when (effect.kind) {
+        StarLandingKind.NEW_STAR -> {
+            val from = origin
+            if (from != null && elapsed < StarLandingTimeline.TRAVEL_MS + 180f) {
+                val baseControl = Offset(
+                    x = (from.x + target.x) / 2f,
+                    y = (from.y + target.y) / 2f - 46f * densityPx,
+                )
+                if (travel > 0.02f) {
+                    val steps = 18
+                    var previous: Offset? = null
+                    for (index in 0..steps) {
+                        val fraction = travel * index / steps
+                        val point = StarLandingTimeline.quadraticPoint(from, baseControl, target, fraction)
+                        if (previous != null) {
+                            drawLine(
+                                color = warm.copy(alpha = 0.22f * (1f - 0.55f * travel)),
+                                start = previous,
+                                end = point,
+                                strokeWidth = hairline,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        previous = point
+                    }
+                }
+                for (index in 0 until 11) {
+                    val particleElapsed = elapsed - index * 16f
+                    if (particleElapsed <= 0f) continue
+                    val particleT = StarLandingTimeline.travelProgress(
+                        particleElapsed.coerceAtMost(StarLandingTimeline.TRAVEL_MS),
+                    )
+                    if (particleT >= 1f) continue
+                    val sign = if (index % 2 == 0) 1f else -1f
+                    val spread = (12f + 8f * (index / 2)) * densityPx
+                    val control = Offset(
+                        x = baseControl.x + sign * spread * 0.35f,
+                        y = baseControl.y - sign * spread,
+                    )
+                    val point = StarLandingTimeline.quadraticPoint(from, control, target, particleT)
+                    val alpha = (sin(PI * particleT.toDouble()).toFloat().coerceIn(0f, 1f) * 0.92f)
+                    drawCircle(
+                        color = if (index % 3 == 0) star.coreColor else warm,
+                        radius = (1.0f + 0.35f * (index % 3)) * densityPx,
+                        center = point,
+                        alpha = alpha,
+                    )
+                }
+            }
+        }
+        StarLandingKind.REIGNITE -> {
+            val coreRadiusPx = (star.node.coreRadiusDp * densityPx).coerceAtLeast(1f)
+            for (index in 0 until 8) {
+                val angle = 2.0 * PI * index / 8.0 + elapsed / 1000.0 * 1.4
+                val orbit = (1.8f + 1.9f * travel + 0.16f * index) * coreRadiusPx
+                val point = Offset(
+                    x = target.x + cos(angle).toFloat() * orbit,
+                    y = target.y + sin(angle).toFloat() * orbit,
+                )
+                drawCircle(
+                    color = if (index % 2 == 0) star.coreColor else warm,
+                    radius = (1.0f + 0.4f * (index % 2)) * densityPx,
+                    center = point,
+                    alpha = (0.55f * (1f - travel)).coerceIn(0f, 1f),
+                )
+            }
+        }
+    }
+
+    if (growth > 0f) {
+        val parent = star.node.parentId?.let { parentId ->
+            scene.stars.firstOrNull { it.node.id == parentId }
+        }
+        if (effect.kind == StarLandingKind.NEW_STAR && parent != null) {
+            val parentScreen = Offset(
+                parent.world.x * viewport.scale + viewport.offset.x,
+                parent.world.y * viewport.scale + viewport.offset.y,
+            )
+            val tip = Offset(
+                x = parentScreen.x + (target.x - parentScreen.x) * growth,
+                y = parentScreen.y + (target.y - parentScreen.y) * growth,
+            )
+            drawLine(
+                color = star.coreColor.copy(alpha = 0.62f * growth),
+                start = parentScreen,
+                end = tip,
+                strokeWidth = hairline * 1.25f,
+                cap = StrokeCap.Round,
+            )
+        }
+        if (growth < 1f) {
+            drawCircle(
+                color = star.color.copy(alpha = 0.42f * (1f - growth)),
+                radius = (star.node.coreRadiusDp * densityPx).coerceAtLeast(1f) * (1.7f + 1.8f * growth),
+                center = target,
+                style = Stroke(width = hairline),
+            )
+        }
     }
 }
 

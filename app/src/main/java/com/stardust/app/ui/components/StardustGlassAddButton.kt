@@ -27,8 +27,10 @@ import androidx.compose.ui.unit.dp
 import com.stardust.app.ui.theme.StardustTheme
 
 /**
- * S2b L0 primary action: a 60dp smoked-glass disc (64dp hit target) with a
- * 1.25dp 135° directional rim highlight and a 1.8dp plus.
+ * S3 L0 primary action: a 70dp smoked-glass disc (76dp hit target) with a
+ * 1.25dp 135° directional rim highlight and a 1.9dp plus. The extra 6dp
+ * around the glass keeps the touch target comfortably above 72dp while the
+ * visual stays in the requested 68–72dp band.
  *
  * A local copy of the star-dust field sits inside the disc. On API 31+ it is
  * blurred with a large-radius RenderEffect (Compose `Modifier.blur` → real
@@ -46,7 +48,7 @@ fun StardustGlassAddButton(
     val glassShape = CircleShape
     Box(
         modifier = modifier
-            .size(64.dp)
+            .size(76.dp)
             .clip(glassShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "记录一颗星" },
@@ -57,7 +59,7 @@ fun StardustGlassAddButton(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(2.dp)
+                .padding(3.dp)
                 .clip(glassShape)
                 .background(
                     Brush.verticalGradient(
@@ -101,7 +103,7 @@ fun StardustGlassAddButton(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(2.dp)
+                .padding(3.dp)
                 .clip(glassShape)
                 .background(colors.backgroundMid.copy(alpha = 0.12f))
                 .border(
@@ -112,15 +114,15 @@ fun StardustGlassAddButton(
                             0.42f to Color.White.copy(alpha = 0.04f),
                             1f to Color.White.copy(alpha = 0.30f),
                         ),
-                        start = Offset(10f, 8f),
-                        end = Offset(180f, 190f),
+                        start = Offset(12f, 10f),
+                        end = Offset(214f, 226f),
                     ),
                     shape = glassShape,
                 ),
         )
-        // Plus: 26dp span, 1.8dp rounded strokes.
-        Canvas(modifier = Modifier.size(26.dp)) {
-            val stroke = 1.8.dp.toPx()
+        // Plus: 29dp span, 1.9dp rounded strokes, crisp (no blur).
+        Canvas(modifier = Modifier.size(29.dp)) {
+            val stroke = 1.9.dp.toPx()
             drawLine(
                 color = Color(0xFFF4F7FC),
                 start = Offset(size.width / 2f, 0f),

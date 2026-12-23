@@ -64,7 +64,7 @@ internal fun starStatusLabel(status: StarStatus): String = when (status) {
 }
 
 @Composable
-private fun SheetCard(
+internal fun SheetCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -83,7 +83,7 @@ private fun SheetCard(
 }
 
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -114,7 +114,7 @@ private fun ActionButton(
 }
 
 @Composable
-private fun ChoiceChip(
+internal fun ChoiceChip(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
@@ -154,7 +154,7 @@ private fun ChoiceChip(
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+internal fun SectionLabel(text: String) {
     Text(
         text = text,
         style = StardustType.constellationLabel,
@@ -164,7 +164,7 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun InlineNote(text: String, modifier: Modifier = Modifier) {
+internal fun InlineNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = StardustType.numericMeta,
@@ -191,6 +191,7 @@ internal fun StarDetailDialog(
     onOpenNaming: () -> Unit,
     onRequestDelete: () -> Unit,
     onRestoreAuto: () -> Unit,
+    onReignited: () -> Unit = {},
 ) {
     val colors = StardustTheme.colors
     val scope = rememberCoroutineScope()
@@ -272,6 +273,7 @@ internal fun StarDetailDialog(
                             scope.launch {
                                 starRepository.reignite(star.id, clock.nowMillis())
                                 message = "已复燃：仅更新最后互动时间"
+                                onReignited()
                             }
                         },
                     )

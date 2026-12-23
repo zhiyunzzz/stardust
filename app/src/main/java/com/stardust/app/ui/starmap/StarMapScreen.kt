@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stardust.app.AppContainer
+import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
@@ -89,7 +90,6 @@ fun StarMapRoute(
     container: AppContainer,
     modifier: Modifier = Modifier,
     applyDimming: Boolean = true,
-    onAddStarClick: () -> Unit = {},
 ) {
     val stars: List<StarEntity> by container.starRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -139,7 +139,7 @@ fun StarMapRoute(
             starRepository = container.starRepository,
             categoryRepository = container.categoryRepository,
             clock = container.clock,
-            onAddStarClick = onAddStarClick,
+            draftStore = container.quickCaptureDraftStore,
             modifier = modifier,
         )
     }
@@ -201,8 +201,8 @@ internal fun StarMapScreen(
     starRepository: StarRepository,
     categoryRepository: CategoryRepository,
     clock: AppClock,
+    draftStore: QuickCaptureDraftStore,
     modifier: Modifier = Modifier,
-    onAddStarClick: () -> Unit = {},
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -274,6 +274,11 @@ internal fun StarMapScreen(
     var undoPosition by remember { mutableStateOf<StarPositionUndo?>(null) }
     var undoPositionLabel by remember { mutableStateOf("已移动星点") }
     var dragState by remember { mutableStateOf<StarDragState?>(null) }
+    var quickCaptureOpen by remember { mutableStateOf(false) }
+    var categoryManagementOpen by remember { mutableStateOf(false) }
+    var landingEffect by remember { mutableStateOf<StarLandingEffect?>(null) }
+    var debugBusy by remember { mutableStateOf(false) }
+    var debugMessage by remember { mutableStateOf<String?>(null) }
 
     val selectedBranchIds = remember(snapshot, selectedId) { snapshot.branchIdsFor(selectedId) }
     val detailStar = detailStarId?.let { id -> stars.firstOrNull { it.id == id } }
@@ -298,6 +303,20 @@ internal fun StarMapScreen(
         delay(4_000L)
         if (undoPosition == pending) undoPosition = null
     }
+    LaunchedEffect(landingEffect, motionEnabled) {
+        val effect = landingEffect ?: return@LaunchedEffect
+        if (!motionEnabled) {
+            delay(360L)
+            if (landingEffect == effect) landingEffect = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            withFrameNanos { }
+            val elapsed = StarLandingTimeline.elapsedMs(motionTimeNanos.value, effect.startedAtNanos)
+            if (StarLandingTimeline.isFinished(elapsed)) break
+        }
+        if (landingEffect == effect) landingEffect = null
+    }
     BackHandler(
         enabled = !settingsOpen && outlineRootId == null && selectedId != null && detailStarId == null,
     ) {
@@ -314,6 +333,19 @@ internal fun StarMapScreen(
         animationSpec = tween(durationMillis = 180),
         label = "fitAllAlpha",
     )
+    // Visual centre of the 76dp glass "+" (20dp lift + half height) in canvas
+    // pixels: the particle arc for a new star starts from this point.
+    val addButtonCenterBottomPx = with(density) { 58.dp.toPx() }
+    val landingOrigin = remember(canvasSize, navBarBottomPx, addButtonCenterBottomPx) {
+        if (canvasSize.width <= 0 || canvasSize.height <= 0) {
+            null
+        } else {
+            Offset(
+                x = canvasSize.width / 2f,
+                y = (canvasSize.height - navBarBottomPx - addButtonCenterBottomPx).coerceAtLeast(0f),
+            )
+        }
+    }
 
     val undoLabel = when {
         undoDelete != null -> "已删除 ${undoDelete!!.deletedStars.size} 颗星"
@@ -322,8 +354,82 @@ internal fun StarMapScreen(
     }
 
     Box(modifier = modifier.fillMaxSize().stardustSkyBackground(colors)) {
-        if (settingsOpen) {
-            StardustSettingsScreen(onBack = { settingsOpen = false })
+        if (categoryManagementOpen) {
+            CategoryManagementScreen(
+                categories = categories,
+                stars = stars,
+                categoryRepository = categoryRepository,
+                clock = clock,
+                onBack = { categoryManagementOpen = false },
+            )
+        } else if (settingsOpen) {
+            StardustSettingsScreen(
+                onBack = { settingsOpen = false },
+                onOpenCategories = { categoryManagementOpen = true },
+                debugSeedCount = stars.count { it.isDebugSeed },
+                debugBusy = debugBusy,
+                debugMessage = debugMessage,
+                onDebugSeed = { count ->
+                    if (!debugBusy) {
+                        debugBusy = true
+                        debugMessage = null
+                        scope.launch {
+                            val now = clock.nowMillis()
+                            val seeded = runCatching {
+                                starRepository.seedDebugStars(
+                                    count = count,
+                                    now = now,
+                                    seed = now,
+                                    categoryIds = categories.map { it.id },
+                                )
+                            }.onFailure {
+                                Log.w(TAG, "Debug seed failed", it)
+                            }.getOrNull()
+                            debugBusy = false
+                            if (seeded != null) {
+                                userViewport = null
+                                selectedId = null
+                                detailStarId = null
+                                outlineRootId = null
+                                namingStarId = null
+                                deleteStarId = null
+                                undoDelete = null
+                                undoPosition = null
+                                debugMessage = "已灌注 ${seeded.size} 颗测试星 · 仅 Debug"
+                            } else {
+                                debugMessage = "灌注失败，请重试"
+                            }
+                        }
+                    }
+                },
+                onDebugClear = {
+                    if (!debugBusy) {
+                        debugBusy = true
+                        debugMessage = null
+                        scope.launch {
+                            val cleared = runCatching {
+                                starRepository.clearDebugSeedStars(clock.nowMillis())
+                            }.onFailure {
+                                Log.w(TAG, "Debug clear failed", it)
+                            }.getOrNull()
+                            debugBusy = false
+                            if (cleared != null) {
+                                userViewport = null
+                                selectedId = null
+                                detailStarId = null
+                                outlineRootId = null
+                                namingStarId = null
+                                deleteStarId = null
+                                undoDelete = null
+                                undoPosition = null
+                                debugMessage = "已清空 $cleared 颗造数星"
+                            } else {
+                                debugMessage = "清空失败，请重试"
+                            }
+                        }
+                    }
+                },
+            )
         } else if (outlineRootId != null && outlineRoot != null) {
             StarOutlineScreen(
                 snapshot = snapshot,
@@ -365,6 +471,8 @@ internal fun StarMapScreen(
                         selectedBranchIds = selectedBranchIds,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
+                        landingEffect = landingEffect,
+                        landingOrigin = landingOrigin,
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(Unit) {
@@ -477,15 +585,15 @@ internal fun StarMapScreen(
                     }
 
                     // Fit All stays hidden at the default camera and fades in on
-                    // the lower right only after a pan/zoom deviation. Same 46dp
-                    // centre line above the nav bar as the 64dp glass "+" (18+28
-                    // = 14+32 = 46dp).
+                    // the lower right only after a pan/zoom deviation. Same 58dp
+                    // centre line above the nav bar as the 76dp glass "+" (30+28
+                    // = 20+38 = 58dp).
                     if (fitAllAlpha > 0.01f) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .navigationBarsPadding()
-                                .padding(end = 20.dp, bottom = 18.dp)
+                                .padding(end = 20.dp, bottom = 30.dp)
                                 .size(56.dp)
                                 .graphicsLayer { alpha = fitAllAlpha }
                                 .border(
@@ -508,8 +616,8 @@ internal fun StarMapScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 14.dp),
-                        onClick = onAddStarClick,
+                            .padding(bottom = 20.dp),
+                        onClick = { quickCaptureOpen = true },
                     )
 
                     if (undoLabel != null) {
@@ -548,7 +656,7 @@ internal fun StarMapScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = 92.dp),
+                                .padding(bottom = 108.dp),
                         )
                     }
                 }
@@ -594,6 +702,15 @@ internal fun StarMapScreen(
                             )
                         }
                     },
+                    onReignited = {
+                        val id = detailStar.id
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        landingEffect = StarLandingEffect(
+                            starId = id,
+                            startedAtNanos = motionTimeNanos.value,
+                            kind = StarLandingKind.REIGNITE,
+                        )
+                    },
                 )
             }
 
@@ -638,6 +755,34 @@ internal fun StarMapScreen(
                                 undoDelete = undo
                             }
                         }
+                    },
+                )
+            }
+
+            if (quickCaptureOpen) {
+                QuickCaptureSheet(
+                    categories = categories,
+                    snapshot = snapshot,
+                    draftStore = draftStore,
+                    starRepository = starRepository,
+                    categoryRepository = categoryRepository,
+                    clock = clock,
+                    onDismiss = { quickCaptureOpen = false },
+                    onSaved = { saved ->
+                        quickCaptureOpen = false
+                        undoDelete = null
+                        undoPosition = null
+                        // Don't preselect from the pre-insert snapshot: the
+                        // selection guard runs before the new row arrives.
+                        // The landing glow is the creation feedback instead.
+                        selectedId = null
+                        detailStarId = null
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        landingEffect = StarLandingEffect(
+                            starId = saved.id,
+                            startedAtNanos = motionTimeNanos.value,
+                            kind = StarLandingKind.NEW_STAR,
+                        )
                     },
                 )
             }

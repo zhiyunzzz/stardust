@@ -1,23 +1,26 @@
 # PROGRESS
 
-- **Current State**：`main`；S1a–S2a 已 Gate 2 PASS；**S2b 已提交 `aab03e0`（+ 本 docs 提交），141 tests / 三命令 / 最终 APK 真机全链通过；plan-reviewer 复审 PASS（0 Blocker，4 Minor 已处理/记录）；停在 S2b Gate 2 等待人类验收**。未进 S3。
-- **Completed Slices**：S1a `1b71d2b`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`（均 Gate 2 PASS）；S2b `aab03e0`（已提交，待 Gate 2 验收）。
-- **沿用的裁决**：3 Repository 于 S1b 落地；Robolectric 4.18.1 仅限 `app/src/test` 真实 SQLite（AGENTS §2；纯逻辑纯 JVM；JDK17 不升模拟 SDK）；乐观锁其余 CAS 延后 S7；Undo 单测已随 S2b 补齐。
-- **S2b 已落盘（已提交 `aab03e0`；首轮 Blocker 已修）**：
-  - `core/layout/StarAutoLayout.kt`：全局黄金角螺旋（`r=26+24√i`，`θ=0.6+2.39996323·i`）；槽位按**全量** stars 的 `(createdAt,id)` 分配，manual 星仍占槽但渲染用存储坐标；pinning 不重排其它 auto 星、unpin 回原槽；`nextAutoPosition=positionFor(stars.size)`。`StarAutoLayoutTest` 7 条（含 300 星最小邻距 ≥20dp）。
-  - `StarRenderSnapshot`：`!isManualPos` 使用 AutoLayout，manual 透传 DB 坐标（不写回 DB）；测试 helper 默认 `isManualPos=false`，显式断言自动/手动/冻结环/暗化/截断（16 条）。
-  - 数据层 Undo：`StarDao.restoreParentForUndo`；`StarRepository.deleteStarWithUndo` / `undoDelete` / `StarDeleteUndo` / `StarPositionUndo`；事务校验后**父先子后**重插（version+1、updated_at=last_interacted_at=now），上挂子星恢复原 parent（version+1）；`StarUndoTest` 5 条真实 SQLite（A 模式上挂+Undo 往返 / B 模式子树+Undo / 幂等 false / 保护 / restoreParent 语义）。
-  - `StarMapSelection.kt`：`hitTestStar` 屏幕空间（`max(24dp, coreRadius+8dp)` ≥48dp）、`branchIdsFor` 迭代 + visited；`StarMapSelectionTest` 6 条。
-  - `StarMapViewport.kt`：新增 `dragWorldDelta(screenDelta, scale)`；onDrag 用 `dragWorldDelta(dragAmount, viewport.scale)` 累计（修 0.5× / 2× 拖星）。`StarMapViewportTest` 12 条。
-  - 渲染：`StarMapCanvas` 读 `selectedBranchIds`（选中支线 0.70 / 支外 0.30；选中星 emphasis 1.0 / 未选 0.30）、`draggingId/dragWorld`（拖拽幽灵 + 联动光丝），未选暗化；`StarMapScene` 仅提供 `linkAlphaFor` 等暗化连线常量（**无** selected 字段）。RA 刻度默认整小时短标（12h/18h/00h/06h），放大后分钟/小时按像素间距自适应；`StarMapTicksTest` 9 条。
-  - 交互：`StarMapScreen` 选星→详情、空白取消、双击重置、长按拖星（`LocalHapticFeedback` LongPress + 防抖 + 4s 位置 Undo）、3 选项删星 + 4s Undo、命名/大纲/设置；`StarMapOverlays`（纯平详情 Sheet、命名、迭代大纲、删除三选项、Undo 条）；`StardustGlassAddButton`（64dp 触控/60dp 视觉；API31+ 局部星空 copy + `Modifier.blur(24.dp)`；26–30 烟色+1px 对角高光）；`StardustSettingsScreen`（分组契约：S2b 生效 / S3–S7 计划，未知开关无操作）；`StardustShell` 空态换 `ic_empty_reticle`；launcher 换几何星座折线 + 节点环（用户 2026-12-23 批准，DESIGN_SYSTEM §5/§1/L0/§8-11 已同步）。
-  - 无新依赖；`libs.versions.toml` / `app/build.gradle.kts` / `AGENTS.md` 未改。
-  - Minor 处理：删 `onSelectStar` 死参；详情主卡背景统一 `surfaceElevated`；`plan-reviewer` 复审 **PASS**（0 Blocker）；其 Minor 已处理：PROGRESS 选中星未选 emphasis 由 0.40 纠正为 **0.30**（与 `StarMapCanvas.kt:174-178` 一致）；GATE1 的触感已做，光晕/双击动画/标签避让/第 2 层 Dialog 记为后续；删星后自动星前移为已锁定预期。**未做偏差**：拖星放大光晕、双击平滑复位动画、选中时标签暗化/短标题避让——不宣称已实现。
+- **Current State**：`main`，HEAD `c9624d3`；S1a–S2b 已 Gate 2 PASS；**S3 已落盘、首轮 plan-reviewer 3 Blocker 已修、最终三命令 + release 守卫 + 真机 IME 复测通过；待同一 reviewer 复审 / 提交 / S3 Gate 2**。未进入 S4（无 `QuickCaptureActivity` / Shortcut / `TileService` / `ACTION_SEND`）。
+- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`。
+- **S3 Scope Landed（未提交）**：
+  - **L0「+」**：76dp 热区 / 70dp 玻璃（68–72 带内）、`+` 29dp / 1.9dp、3dp 垫圈；`+` 底 20dp、`FitAll` 56dp 盒底 30dp → 实测两者中心同在 y=2214；API31+ 24dp 局部模糊 + 135° 1.25dp 高光，API26–30 烟色 fallback；无均匀亮环/白高光/噪点。
+  - **秒记**：`core/capture/QuickCaptureDraft.kt`（≤2000/非空校验、草稿状态机防双提交、`AppContainer.quickCaptureDraftStore` 单实例）；`QuickCaptureSheet.kt` 为 **Activity 内 overlay**（非 Dialog；`BackHandler`；`imePadding`+滚动生效）；头部固定「收起 / 落星」主按钮，**键盘弹起也可直接点**；正文+计数、分类芯片默认选中「未分类」（点其它切换，尾端 `+ 新建分类` 叠 1 层）、状态三选项常显（默认原星，可显式选）、挂载父星默认折叠、`落星中…` 禁改；`MainActivity` 移除 Toast；保存走 `StarRepository.create`（version=1、三时间戳同步、LANDED 才写 landed_at），成功重置草稿 + 触发落星动效、不再从前快照预选（避免选中 race）；`catch (CancellationException)` 复位后再抛；提交前校验父星/分类存在（分类失效则清回未分类并提示重试）。
+  - **分类**：`core/category/CategoryRules.kt`（名称 1–20 字：仅非空+≤20；5 个低饱和预设；`#RRGGBB` 归一化；sortOrder）；`CategoryManagementScreen.kt`（独立子页：行显示「N 颗星 · 排序 S · #HEX」、新建/编辑名称+色板、删除确认弹窗）；设置分类行真实入口；删除复用 `CategoryRepository.deleteCategory` 事务（星 `category_id`→NULL + updated_at/version++、清 `focus_sessions.focus_category_id`、不删星）。
+  - **动效**：`ui/starmap/StarLanding.kt`（`NEW_STAR`/`REIGNITE`；420ms 贝塞尔光尘、380–680ms 光丝、总 760ms）；`StarMapCanvas` landingEffect/landingOrigin 层；`StarMapScreen` 在秒记 onSaved 与详情 onReignited 触发；`isStarMapMotionEnabled=false`（减动效/省电）走 360ms 静态降级、不跑逐帧。
+  - **Debug 造数**：`core/debug/DebugSeedPlanner.kt`（50/150；120 天跨度；5/10 根 4 层 = 5/10/15/20 与 10/20/40/80；每个 depth-1/2 有子；2 个命名星座；RAW 叶含 dim 候选；category 循环；id `debug-<hex>-NNN`）；`StarRepository.seedDebugStars/clearDebugSeedStars`（事务：先清旧 debug；非 debug 子星上挂最近非 debug 祖先；最深优先删；父先子后插）；设置页仅 `if (BuildConfig.DEBUG)` 显示 50/150/清空；`app/build.gradle.kts` 仅加 `buildConfig = true`（无新依赖；AGENTS/toml/schema 未改）。
+  - **测试**：新增 `QuickCaptureDraftTest` 4、`CategoryRulesTest` 4、`DebugSeedPlannerTest` 4、`StarLandingTimelineTest` 5、`StarDebugSeedTest` 3（+20，总 **161 tests / 26 suites**）。
+  - **首轮复审修复**：IME 遮挡（见上）；`docs/DESIGN_SYSTEM.md` §7 L0/L1 + §8-4/5 同步（+ 70/76dp、抬 20dp、默认未分类、状态三选项、≤2 层）；`docs/GATE1_PLAN.md` 头部状态改「S1a–S2b 已 Pass，S3 进行中」；`CategoryRules` 注释 §2.3；`DebugSeedPlannerTest` 改比结构父链形状（id 含 seed）；`onSaved` 不再设 `selectedId`。
 - **Verification（2026-12-23，日志 `C:\Users\Lenovo\AppData\Local\Temp\sd-build\`）**：
-  - `testDebugUnitTest` → **PASS**：21 files / **141 tests** / 0 fail / 0 err / 0 skip，15s（`s2b-test-7.log`）。
-  - `assembleDebug` → **PASS**：3s；APK **13,890,046 bytes**，sha256 `34b8fdc42250a54503d2cac0e087632cef7d73f5aef032955a085e7a7acbf119`（`s2b-assemble-2.log`）。
-  - `lintDebug` → **PASS**：27s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable，锁版；`s2b-lint-2.log`）。
-  - **最终 APK（17:05:47 安装）360dp vivo V2279A / Android 13 真机**（7 星 seed = `%TEMP%\sd-build\s2a-db\seed-stardust.db`，全部 manual）：空态准星 + 玻璃 `+` + 稀疏 RA 标（`s2b-final-*.png`）；详情 Sheet（`s2b-final-detail.png`）；大纲「5 颗 · 子树」13 码点截断 + 后代数（`s2b-final-outline.png/.xml`）；三选项删除弹窗（`s2b-final-delete-dialog.png`，显示 3 直接子星/4 后代）；**删除→窗内点撤销→关闭详情后 `7 颗星`**（`s2b-final-undo-fast.xml/.png`、`s2b-final-undo-fast-map.xml`，DB 7 星且 3 子星 parent 回到 vega-root）；**命名保存** UI `北冕座Nebula` + DB `constellation_name` 更新，`version 3→4`、`updated_at=last_interacted_at`（`s2b-final-after-save.png`）；**拖星** UI「已移动星点」+ DB `vega-root (211.333,160) is_manual_pos=1 version 5`；**位置 Undo** 后 DB 回到 `(211.333,160)`、`version 7`、时间戳更新（不回滚）；恢复 `orig-stardust.db` → `0 颗星` 空态（`s2b-final-restored.png`）；无 FATAL EXCEPTION。
-  - **NOT_RUN / MANUAL_PENDING**：双指捏合与放大后拖星真机（`dragWorldDelta` 0.5×/2× 由单测覆盖）；「删除整棵子树」真机点击（`StarUndoTest` 覆盖）；两者不影响本轮三命令结果。
-- **Known Issues / Constraints**：Robolectric 4.18.1 运行期依赖 207 MB `android-all-instrumented`（本机预热 `~/.m2`）；规格锁版 AGP 9.5.3 / KGP 2.3.20 / KSP 2.3.15 / Gradle 9.6.0 / Room 2.8.5；`lifecycle-runtime-compose` 为传递依赖；`+` 仍 Toast 占位（S3）；`capture`/`export` 仍仅契约；S2b 已提交 `aab03e0`；全程无 reset/checkout/clean。
-- **Next Exact Step**：等待用户 **S2b Gate 2** 验收；通过后再按指令进入 S3，不自动推进。
+  - `testDebugUnitTest` → **PASS**：26 files / **161 tests** / 0 fail / 0 err / 0 skip，16s（`s3-test-5.log`；仅 1 条 Compose BasicTextField deprecation warning）。
+  - `assembleDebug` → **PASS**：2s；APK **13,890,046 bytes**，sha256 `394e840cfcc2f30e679bef52ced8de352d04cc4619761741bc66b1b9da4ed8eb`（`s3-assemble-4.log`）。
+  - `lintDebug` → **PASS**：33s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable；`s3-lint-3.log`）。
+  - `assembleRelease`（额外守卫）→ **PASS**：40s，`app-release-unsigned.apk` 9,560,945 bytes；release DEX 不含「调试与造数 / 灌注 50 星 / 灌注 150 星 / 清空造数 / 仅 Debug 构建」5 条 UI 文案；类名 `DebugSeedPlanner`/`seedDebugStars` 仍在（未混淆的验证事实；入口已由 `BuildConfig.DEBUG` 消去；未装 release）。
+  - **真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13 / API33 / 360dp）**：
+    - 空态 → 设置 → 分类管理空态 → 新建 `SmokeCat`（#DFC088）→ Debug 灌注 50 → `50 颗星`（`s3-seeded-map.png`：稀疏 RA 短标、2 个命名星座、4 层树）→ 分类管理行实际显示「**50 颗星 · 排序 0 · #DFC088**」（无「已落地数」）→ 删除分类 → 50 星保留、全褪银白/version 2/category NULL（`s3-after-cat-delete-map2.png` 是手动平移后视口；FitAll 因此出现，与 `+` 中心同 y=2214）→ 点 + 打开秒记（`s3-quickcapture-empty.png`）→ 输入 `S3smoke` + 新建 `QCat` → 落星 → `51 颗星`；DB：RAW、v1、三时间戳同值、landed_at NULL、parent NULL、category=QCat → 清空造数 → `1 颗星` → 录屏第二次秒记 `animation`（`s3-landing.mp4` + `s3-landing-sheet4.png`：`落星中…` 后新星周围可见粒子光尘）→ 编辑分类 `QCat→QCat2`（DB 同步）→ 恢复原始空库 `0 颗星`。
+    - **IME 复测（最终版）**：键盘弹起时 UI dump 含头部「落星」`[882,127][960,173]` 与「收起」`[684,127][762,173]`（`s3-ime-open3.png/.xml`）；输入 `ImeFix` 后直接点 `(921,150)` → 浮层关闭、`1 颗星`（`s3-ime-saved.png/.xml`）；DB `ImeFix / RAW / cat NULL / parent NULL / v1 / 三时间戳 1798021355626 / landed NULL / is_debug_seed 0`；恢复 `orig-stardust.db` → `0 颗星`（`s3-restored-final.png/.xml`）；无 FATAL EXCEPTION。
+- **Known Issues / Constraints**：
+  - 50 星 debug seed 下两处星座注记轻微重叠（`s3-seeded-map.png`，仅 debug 灌数密度）。
+  - 减动效/省电分支（`isStarMapMotionEnabled=false`）未在真机切换验证，仅单测+代码路径；`screenrecord` 证正常态粒子可见。
+  - 真机烟测中「整棵子树删除/减动效切换」未逐项复测；S2b 的拖星/命名保存已由用户在 S2b 验收。
+  - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite 用；乐观锁 CAS 仍延后 S7。
+- **Next Exact Step**：`git add -A` 暂存 → 同一 `plan-reviewer` 只读复审 S3（重点 Blocker 是否关闭）→ PASS 后提交（建议 `feat(s3): add quick capture, categories, landing particles and debug seeding`）→ 停 **S3 Gate 2** 汇报，严禁自动进 S4。

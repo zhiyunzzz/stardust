@@ -2,15 +2,19 @@ package com.stardust.app.ui.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -18,9 +22,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.stardust.app.BuildConfig
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.icons.StardustIcons
+import com.stardust.app.ui.starmap.ActionButton
+import com.stardust.app.ui.starmap.InlineNote
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
@@ -44,6 +52,12 @@ import com.stardust.app.ui.theme.stardustHairline
 fun StardustSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenCategories: () -> Unit = {},
+    debugSeedCount: Int = 0,
+    debugBusy: Boolean = false,
+    debugMessage: String? = null,
+    onDebugSeed: (Int) -> Unit = {},
+    onDebugClear: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     val colors = StardustTheme.colors
@@ -87,9 +101,19 @@ fun StardustSettingsScreen(
                     modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
                 )
                 for (row in section.rows) {
+                    val isCategoryManagerRow =
+                        section.title == "分类与删星偏好" && row.title == "分类管理与排序"
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .then(
+                                if (isCategoryManagerRow) {
+                                    Modifier.clickable(role = Role.Button, onClick = onOpenCategories)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -100,12 +124,55 @@ fun StardustSettingsScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = row.state,
+                            text = if (isCategoryManagerRow) "已生效 · S3 · 进入" else row.state,
                             style = StardustType.numericMeta,
                             color = if (row.live) colors.textSecondary else colors.textMuted,
                         )
                     }
                 }
+            }
+            if (BuildConfig.DEBUG) {
+                Text(
+                    text = "调试与造数（仅 Debug 构建）",
+                    style = StardustType.constellationLabel,
+                    color = colors.textMuted,
+                    modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                )
+                Text(
+                    text = "当前造数：$debugSeedCount 颗 · 仅 is_debug_seed=1 会被清空",
+                    style = StardustType.numericMeta,
+                    color = colors.textSecondary,
+                )
+                Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ActionButton(
+                        text = "灌注 50 星",
+                        enabled = !debugBusy,
+                        onClick = { onDebugSeed(50) },
+                    )
+                    ActionButton(
+                        text = "灌注 150 星",
+                        enabled = !debugBusy,
+                        onClick = { onDebugSeed(150) },
+                    )
+                    ActionButton(
+                        text = "清空造数",
+                        enabled = !debugBusy && debugSeedCount > 0,
+                        danger = true,
+                        onClick = onDebugClear,
+                    )
+                }
+                if (debugMessage != null) {
+                    InlineNote(debugMessage, modifier = Modifier.padding(top = 6.dp))
+                }
+                InlineNote(
+                    "50 / 150 星 · 120 天跨度 · 多层树 / 命名星座 / 可暗化叶",
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                Spacer(Modifier.height(8.dp))
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -137,7 +204,7 @@ private val SETTINGS_SECTIONS = listOf(
     SettingsSection(
         "分类与删星偏好",
         listOf(
-            SettingsRow("分类管理与排序", "计划 · S3"),
+            SettingsRow("分类管理与排序", "已生效 · S3", live = true),
             SettingsRow("删除二次确认（上挂 / 整树 / 取消）", "已生效 · S2b", live = true),
             SettingsRow("默认删星方式", "不提供默认 · 每次必须选择", live = true),
         ),

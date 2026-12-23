@@ -1,6 +1,7 @@
 package com.stardust.app
 
 import android.content.Context
+import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.repository.CategoryRepository
@@ -29,4 +30,10 @@ class AppContainer(
     val categoryRepository: CategoryRepository by lazy { CategoryRepository(database) }
 
     val focusRepository: FocusRepository by lazy { FocusRepository(database) }
+
+    /**
+     * Shared between the S3 bottom sheet and the Slice 4 QuickCaptureActivity
+     * so both editors see the same draft and only one submit can be in flight.
+     */
+    val quickCaptureDraftStore: QuickCaptureDraftStore by lazy { QuickCaptureDraftStore() }
 }
