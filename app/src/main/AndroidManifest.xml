@@ -5,6 +5,9 @@
     <!-- S4: needed by some OEM launchers before they accept requestPinShortcut. -->
     <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
 
+    <!-- S5: lets Stardust capture and restore the DND filter during a focus session. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
     <application
         android:name=".StardustApp"
         android:allowBackup="false"

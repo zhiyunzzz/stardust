@@ -57,11 +57,16 @@ import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.StarDeleteUndo
 import com.stardust.app.data.repository.StarRepository
+import com.stardust.app.focus.FocusPhase
+import com.stardust.app.focus.FocusSessionController
+import com.stardust.app.focus.FocusUiState
 import com.stardust.app.ui.components.StardustEmptyHint
 import com.stardust.app.ui.components.StardustGlassAddButton
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.components.StardustTopBar
 import com.stardust.app.ui.components.stardustSkyBackground
+import com.stardust.app.ui.focus.FocusHost
+import com.stardust.app.ui.focus.StardustSystemBars
 import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.settings.StardustSettingsScreen
 import com.stardust.app.ui.theme.StardustTheme
@@ -97,6 +102,7 @@ fun StarMapRoute(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val categories: List<CategoryEntity> by container.categoryRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val focusState by container.focusController.state.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     var nowMillis by remember { mutableLongStateOf(container.clock.nowMillis()) }
@@ -131,7 +137,14 @@ fun StarMapRoute(
         }
     }
 
-    StardustTheme {
+    val nightVision = when (focusState.phase) {
+        FocusPhase.IDLE -> false
+        FocusPhase.SETUP, FocusPhase.PREFLIGHT, FocusPhase.SUMMARY -> focusState.draft.nightVision
+        FocusPhase.ACTIVE, FocusPhase.ESCAPE_CONFIRM, FocusPhase.METEOR, FocusPhase.ENDING ->
+            focusState.active?.nightVision ?: focusState.draft.nightVision
+    }
+    StardustTheme(nightVision = nightVision) {
+        StardustSystemBars(nightVision = nightVision)
         StarMapScreen(
             snapshot = snapshot,
             stars = stars,
@@ -145,6 +158,9 @@ fun StarMapRoute(
             modifier = modifier,
             pendingLandingStarId = pendingLandingStarId,
             onPendingLandingConsumed = onPendingLandingConsumed,
+            onFocus = { container.focusController.openSetup() },
+            focusController = container.focusController,
+            focusState = focusState,
         )
     }
 }
@@ -155,7 +171,7 @@ fun StarMapRoute(
  * map freezes at time 0 and stays a static, low-power drawing.
  */
 @Composable
-private fun rememberStarMapMotionTicks(
+internal fun rememberStarMapMotionTicks(
     motionEnabled: Boolean,
 ): androidx.compose.runtime.State<Long> {
     val motionTimeNanos = remember { mutableLongStateOf(0L) }
@@ -209,6 +225,9 @@ internal fun StarMapScreen(
     modifier: Modifier = Modifier,
     pendingLandingStarId: String? = null,
     onPendingLandingConsumed: () -> Unit = {},
+    onFocus: () -> Unit = {},
+    focusController: FocusSessionController? = null,
+    focusState: FocusUiState? = null,
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -470,6 +489,7 @@ internal fun StarMapScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 StardustTopBar(
                     totalCount = snapshot.totalCount,
+                    onFocus = onFocus,
                     onMore = { settingsOpen = true },
                 )
                 HorizontalDivider(
@@ -806,6 +826,18 @@ internal fun StarMapScreen(
                             kind = StarLandingKind.NEW_STAR,
                         )
                     },
+                )
+            }
+
+            if (focusController != null && focusState != null && focusState.phase != FocusPhase.IDLE) {
+                FocusHost(
+                    controller = focusController,
+                    state = focusState,
+                    snapshot = snapshot,
+                    categories = categories,
+                    motionTimeNanos = motionTimeNanos.value,
+                    motionEnabled = motionEnabled,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

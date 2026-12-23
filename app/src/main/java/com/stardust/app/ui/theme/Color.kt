@@ -103,11 +103,11 @@ object StarSpectrum {
  *  1. linearize sRGB channels (EOTF);
  *  2. relative luminance L = 0.2126R + 0.7152G + 0.0722B;
  *  3. t = ((L - 0.30) / 0.42).coerceIn(0, 1);
- *  4. R = lerp(0.54, 0.80, t), G = lerp(0.24, 0.44, t), B = lerp(0.22, 0.41, t).
+ *  4. R = lerp(0.549, 0.796, t), G = lerp(0.247, 0.435, t), B = lerp(0.227, 0.408, t).
  *
  * Linearization matters: without it all six mineral colours would collide in
  * the narrow warm-brown band. The result keeps them distinguishable across
- * #8A3D38..#CC7068. Alpha is preserved so opacity overlays still work.
+ * #8C3F3A..#CB6F68. Alpha is preserved so opacity overlays still work.
  */
 fun nightVisionStarColor(color: Color): Color {
     val luminance = 0.2126 * linearizeSrgb(color.red) +
@@ -115,9 +115,9 @@ fun nightVisionStarColor(color: Color): Color {
         0.0722 * linearizeSrgb(color.blue)
     val t = ((luminance - 0.30) / 0.42).coerceIn(0.0, 1.0)
     return Color(
-        red = lerpDouble(0.54, 0.80, t).toFloat(),
-        green = lerpDouble(0.24, 0.44, t).toFloat(),
-        blue = lerpDouble(0.22, 0.41, t).toFloat(),
+        red = lerpDouble(140.0 / 255.0, 203.0 / 255.0, t).toFloat(),
+        green = lerpDouble(63.0 / 255.0, 111.0 / 255.0, t).toFloat(),
+        blue = lerpDouble(58.0 / 255.0, 104.0 / 255.0, t).toFloat(),
         alpha = color.alpha,
     )
 }

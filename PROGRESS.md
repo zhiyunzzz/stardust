@@ -1,33 +1,25 @@
 # PROGRESS
 
-- **Current State**：`main`；**S1a–S3 已通过 Gate 2 并提交**；**S4 收尾完成、复审 PASS，提交后停在 S4 Gate 2 等待验收**。未进入 S5。
-- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`（均 Gate 2 PASS）。
-- **S4 Scope Landed（已提交，待 Gate 2）**：
-  - 纯逻辑：`core/capture/ShareTextSanitizer.kt`（仅 SEND + text/plain；CRLF/制表符/BOM/零宽/双向控制/C0-C1 清洗、trim、按 code point ≤2000 截断、empty/ready）；`core/entry/EntryRouting.kt`（`ACTION_QUICK_CAPTURE`、`EXTRA_LANDING_STAR_ID`、`TileLaunchPolicy`：sdk≥34→`PENDING_INTENT_API_34_PLUS`、否则 legacy；tile `isLocked`→unlockFirst）。
-  - entry：`entry/QuickCaptureActivity.kt`（透明宿主 + `QuickCaptureRoute`，保存后带 `EXTRA_LANDING_STAR_ID` 回 `MainActivity`，finish）；`entry/ShareReceiver.kt`（ComponentActivity；不支持/空/超长处理+Toast；`runCatching` 取 TEXT；`starRepository.create(... RAW)` 后带 landing id 回 MainActivity；双触发防护 lifecycleScope + finally finish）；`entry/ShortcutPin.kt`（`ShortcutPin.request/isPinned/openAppDetails` + `ShortcutPinReceiver` 回调 Toast、`INSTALL_SHORTCUT` 声明；国行 ROM 提示）；`entry/StardustTileService.kt`（API 34+ PendingIntent `startActivityAndCollapse`，API 33 legacy overload `@SuppressLint`，`unlockAndRun` unguarded，`isLocked` SDK≥P 守卫）。
-  - 复用秒记：`ui/starmap/QuickCaptureRoute.kt`（收集 categories/stars、`applyDimming=false`、QuickCaptureSheet、共享 `container.quickCaptureDraftStore`）；`QuickCaptureSheet` header 移出滚动区（仅 body 滚动）、`BackHandler` 提交中无条件消费、insets 改 `WindowInsets.navigationBars.union(WindowInsets.ime)`、新增 `modifier` 参数；`StarMapRoute/StarMapScreen` 增 `pendingLandingStarId` / `onPendingLandingConsumed`（LaunchedEffect 触发 NEW_STAR landing + haptic）；`MainActivity` 仅首次 `onCreate`（`savedInstanceState == null`）读 landing extra，`onNewIntent` 更新；消费后清 pending state 并 `removeExtra`（防配置变更重放）；设置页加「显示与快捷方式」：固定到桌面（结果提示）+ 打开应用详情；`res/xml/shortcuts.xml`（静态 `quick_capture`，`落星/落一颗新星`）；`ic_capture_entry.xml`；manifest：`INSTALL_SHORTCUT`、shortcuts meta、QuickCaptureActivity、ShareReceiver(SEND text/plain)、StardustTileService(BIND_QUICK_SETTINGS_TILE)、ShortcutPinReceiver；strings 5 条；`Theme.Stardust.Translucent`；`DESIGN_SYSTEM.md:181` 改 1.25dp；GATE1 头部状态改 S4 进行中。
-  - 无新依赖；`app/build.gradle.kts`/`libs.versions.toml`/`AGENTS.md`/schema **未改**。
-  - 测试：`ShareTextSanitizerTest` 6、`EntryRoutingTest` 3（+9 → **170 tests / 28 suites**）。
-- **Verification（最新收尾重跑，2026-12-23 19:14；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`（JDK 17.0.21.1），`ANDROID_HOME=D:\Android\Sdk`）**：
-  - `.\gradlew.bat testDebugUnitTest assembleDebug lintDebug --console=plain` → **BUILD SUCCESSFUL in 59s**；60 actionable tasks: 17 executed, 43 up-to-date；exit 0。
-  - `testDebugUnitTest` → **PASS**：28 suites / **170 tests** / 0 failures / 0 errors / 0 skipped（本次执行）。
-  - `assembleDebug` → **PASS**：本次执行；APK **13,891,612 bytes**，sha256 `ae14e08c0f7747cba8c6a695fca6a4481818a7b9eaa332d3f773903ead7ae9b4`。
-  - `lintDebug` → **PASS**：本次执行；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
-  - **真机既有记录（收尾 Minor 修复前；2026-12-23 18:46:06 安装 APK；本轮未重跑）— vivo V2279A（`10AD5N2B0Z000SS`，Android 13 / API33 / 360dp）**：
-    - 冷启 `QuickCaptureActivity`：`TotalTime 1651ms`；IME 弹起时头部「收起」[684,109..762,155] + 「落星」[882,109..960,155] 可见（`s4-quickactivity-cold.png`）；输入 `S4note` 点落星 → MainActivity `1 颗星`，DB RAW/v1/三时间戳同值/landed NULL/parent NULL；`收起` 丢弃 → DB 仍 1 条。
-    - `ACTION_SEND` `SharedS4` → `2 颗星`，DB 新增 RAW v1；`2050` 个 `b` → 新星 content **2000**；恢复空库后空分享（`'   '` 正确远程引号）→ 不启动、DB **0** 条。注意：空分享若经 adb 普通传参会吞空格误把 `-n` 当 TEXT；已用整条 `adb shell "..."` 单引号重测，非 App 缺陷。
-    - QS Tile：`cmd statusbar add-tile com.stardust.app/.entry.StardustTileService`；直接 `click-tile`（面板未展开）未唤起；`expand-settings` 后见「落星」tile（content-desc bounds `[114,2187][291,2318]`，仅图标）；点 (202,2252) → QuickCaptureActivity 焦点成功（`s4-tile-click2.png`，API 33 legacy 分支）。
-    - 快捷方式：设置「固定到桌面」→ 页面「已发出固定请求…」+ 国行 ROM 提示（`s4-shortcut-pin.png`）；**等 3s 无系统弹窗，HOME 后 launcher 无「落星」icon** → `requestPinShortcut` 请求已发出但 vivo 桌面未落地（回调/桌面图标 `PARTIAL / MANUAL_PENDING`；不阻塞，已给「打开应用详情 → 权限」指引）；点「打开应用详情」→ 系统 `InstalledAppDetails`（星屑/权限）成功（`s4-app-details.png/.xml`）。
-    - 测毕已恢复 `orig-stardust.db` → DB **0 stars / 0 categories**，无 FATAL EXCEPTION。
-- **Review（plan-reviewer 复审）**：**PASS — 0 Blocker**；已修 #1/#2（`MainActivity`：仅首次 `onCreate` 取 landing extra、消费后清 state + `removeExtra`，防配置变更重放；`ShortcutPin`：回调注释按 AOSP 口径更正）。其余 5 条 Minor 不阻塞，带入 S4 Gate 2：
-  - 死契约清理；
-  - sanitizer 2000 口径；
-  - landing `motionTimeNanos=0`；
-  - `assembleRelease` / map `+` 回归（未运行，待 Gate 2 处理）；
-  - `QuickCaptureActivity` 导出权限风险。
-- **Known Issues / Constraints（带入 S4 Gate 2）**：
-  - API 34+ `PendingIntent` + `unlockAndRun` 路径由 `TileLaunchPolicy` 单测覆盖；真机为 API 33 无法运行该分支（`MANUAL_PENDING`）。
-  - vivo launcher 等 3s 无固定确认弹窗、HOME 后无「落星」图标，`ShortcutPinReceiver` 回调未真机触发（回调/桌面图标 `PARTIAL / MANUAL_PENDING`）；固定入口、发送固定请求、国行 ROM 提示、应用详情跳转已验证。
-  - `ACTION_SEND` 落星后的 landing 动效复用 QuickCapture 同一 pending 通道，未单独录屏（仅验证回 MainActivity 与 DB，`PARTIAL`）。
-  - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite；乐观锁 CAS 仍延后 S7。
-- **Next Exact Step**：停在 **S4 Gate 2** 向人类汇报并等待验收；验收前不进入 S5、不做额外功能改动。
+- **Current State**：`main`；**S1a–S4 已通过 Gate 2 并提交（S4 `0d11e37`）**；**S5 实现与真机烟雾完成，plan-reviewer 第 2 轮复审 PASS（0 Blocker）**；本轮收尾提交后停在 **S5 Gate 2** 等验收，未进入 S6/S7。
+- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`（均 Gate 2 PASS）。
+- **S5 Scope Landed（未提交，待 S5 Gate 2）**：
+  - 纯逻辑/状态机：新增 `focus/FocusDndPrefs.kt`（`FocusPrefsStore.edit(): Boolean`、append-only 快照、`FocusDndManager` 每次重检权限；`commit()` 先落盘 ownership→写 NONE，仅回读原值且快照清空成功才 `Restored`，否则保留快照 `Deferred`，冷启/ON_RESUME `reconcileResidual()`）、`focus/FocusAndroid.kt`（真实 DND gateway/窗口 flag/无 allowlist 的 startLockTask 守卫）、`focus/FocusAntiBurnIn.kt`（30s 调暗、120s 换挡 ±2–4dp、`motionEnabled=false` 冻结）、`focus/FocusSessionController.kt`（SETUP→PREFLIGHT→ACTIVE→METEOR/ENDING→SUMMARY 状态机、DND 快照、`settlementMutex`+`NonCancellable` 结算、`resumeEnding()`、按 sessionId 幂等写 `focus_sessions`、复活时重算 elapsed 并校验分类存在）。
+  - UI/主题：新增 `ui/focus/FocusHost.kt`、`ui/focus/FocusScreens.kt`（夜视设置、飞行模式/DND 预检、全屏专注、提前结束确认、摘要）；`ui/starmap/StarMapScreen.kt` 接入 FocusHost 与暗红主题/系统栏过渡；`MainActivity.kt` 启动接入专注控制器；`AppContainer.kt` 注入 FocusPrefs/DND/Session 依赖及 `loadCategory/loadFocusRecord/insertFocusRecord`；`AndroidManifest.xml` 增加 `ACCESS_NOTIFICATION_POLICY`。
+  - 夜视与文档：`ui/theme/Color.kt` 星色亮度 `L∈[0.30,0.72]` 归一化线性映射到 `#8C3F3A`–`#CB6F68`，`docs/DESIGN_SYSTEM.md` 同步；夜视锁定 token `#834B47`/`#B85E58`/`#120606`/`#A84440`，危险操作 1px 描边无填充，含文字 Sheet 无 blur，热区 ≥48dp，主计时 `tnum`（摘要数值未启用，见 Minor）。
+  - 无新依赖；未改 `AGENTS.md`/Room schema/`app/schemas`/`gradle/libs.versions.toml`/wrapper/`.githooks`。
+- **Tests（新增/更新，纯 JVM）**：`test/.../focus/FocusDndPrefsTest.kt` 16（快照防覆盖/不宣告所有权/清空失败保快照/权限重检/残缺快照修复）、`FocusAntiBurnInTest.kt` 6（偏移边界/钳制/冻结/30s/120s）、`FocusSessionControllerTest.kt` 1（取消+并发 resumeEnding 只结算一次）；`NightVisionColorTest.kt` 9（含中间亮度线性）。
+- **Verification（最新收尾重跑，2026-12-23；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
+  - `./gradlew.bat testDebugUnitTest --console=plain` → **PASS**：BUILD SUCCESSFUL in 29s；**31 suites / 194 tests / 0 failures / 0 errors / 0 skipped**。
+  - `./gradlew.bat assembleDebug --console=plain` → **PASS**：BUILD SUCCESSFUL in 5s；APK **14,166,198 bytes**，sha256 `0692633a8f658fe1f36416f0bd08e582808afe3e2074d5b7b0edf9ae242344c1`。
+  - `./gradlew.bat lintDebug --console=plain` → **PASS**：BUILD SUCCESSFUL in 53s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
+  - 真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13/API33/360dp；`installDebug` 当前 APK）：
+    - 飞行模式未开时「开始专注」禁用；点「前往系统设置开启」在系统页开飞行模式并返回，预检变可开始；点开始→确认系统「屏幕固定」→`mLockTaskModeState=PINNED`、`zen=2`；prefs 同次含 `focus_dnd_original_interruption_filter=1`、`focus_dnd_active_session_id=<id>`、`focus_dnd_applied_by_us=true`。
+    - `am force-stop` 后 `lock=NONE/zen=2` 快照保留；重启应用恢复 ACTIVE+PINNED、夜视与快照（受控复测保持 20s+）。提前结束确认后 `lock=NONE/zen=0`，`focus_sessions` 落库 `completed=false/actual=0/airplane_mode_at_start=1`；解锁回前台经 ON_RESUME 对账清除快照，摘要显示按原快照恢复。
+    - 防烧屏 30s 后降亮、120s 换挡微移；轻触弹出提前结束，继续保留计时/亮度，确认结束恢复；运行中切换夜视开关立即全局切色；S4 `+` 新建与 `ACTION_SEND` 回归（含 2009 字符截到 2000）。
+    - 测毕 `pm clear`：DB **0 stars / 0 categories / 0 focus_sessions**、shared_prefs 0、DND 权限撤销、飞行模式/勿扰关、旋转与亮度回原值、`lock=NONE`、无 FATAL。
+- **Review（plan-reviewer）**：第 1 轮 BLOCKED 2 项（DND 快照须先 commit/原子落盘后写 filter；ENDING 结算不能被调用方取消/须串行幂等）→ 已修 → **第 2 轮复审 PASS（0 Blocker，只读）**，已确认两项关闭、194 tests 真实。
+- **Known Issues / Constraints（带入 S5 Gate 2；不阻塞）**：
+  - 真机未跑/`MANUAL_PENDING`：API 34+ tile/快捷方式分支（API33 设备不可达，沿用 S4 记录）；25 分钟自然到点→流星→结算（未等满）；`ENDING` 期间强杀/Activity 重建（仅单测覆盖取消+并发恢复）；运行中撤销 DND 权限后再授权恢复、启动前已有非 ALL 勿扰过滤器的真机回归（单测覆盖）；系统减动效/省电冻结微移的真机路径（单测覆盖逻辑）。`assembleRelease` **未运行**；S4 `QuickCaptureActivity` 导出权限风险等未触及 Minor 原样保留。
+  - 复审非阻塞 Minor：`sessionPrefs.clear()`/`toggleNightVision`/`registerStarCreated` 的持久化返回值未处理；残缺快照清理失败返回 `NothingToRestore`；同会话 `AlreadyApplied` 未复核 filter 仍 NONE；DB 异常只置 `recordSaved=false` 无重试；摘要数值未用 `tnum`、设置抽屉分类色点未做夜视映射、防烧屏微移尚未传入 `FocusScreens`。
+  - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite；不进入 S6（列表/搜索/巡天/回放/导入导出）或 S7（Ktor CIO LAN）。
+- **Next Exact Step**：向人类输出 `[REPORT] S5` 并停在 **S5 Gate 2** 等验收；验收前不进入 S6/S7、不再扩功能。

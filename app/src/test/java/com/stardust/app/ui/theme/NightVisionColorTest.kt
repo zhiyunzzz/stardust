@@ -22,40 +22,40 @@ class NightVisionColorTest {
     )
 
     private val expectedHex: Map<String, Int> = mapOf(
-        "Uncategorized" to 0xCB6F68,
-        "Daily" to 0xB15C55,
-        "Development" to 0x9D4C46,
-        "Writing" to 0x91433E,
-        "Video" to 0x8C3F3A,
-        "Reference" to 0x974742,
+        "Uncategorized" to 0xCA6E67,
+        "Daily" to 0xB25C56,
+        "Development" to 0x9E4D47,
+        "Writing" to 0x93443F,
+        "Video" to 0x8E413C,
+        "Reference" to 0x994943,
     )
 
     @Test
     fun black_mapsToTheBandFloor() {
         val mapped = nightVisionStarColor(Color.Black)
         // Compose stores sRGB channels as 8-bit, so allow one 1/255 step.
-        assertEquals(0.54f, mapped.red, 0.004f)
-        assertEquals(0.24f, mapped.green, 0.004f)
-        assertEquals(0.22f, mapped.blue, 0.004f)
+        assertEquals(140f / 255f, mapped.red, 0.004f)
+        assertEquals(63f / 255f, mapped.green, 0.004f)
+        assertEquals(58f / 255f, mapped.blue, 0.004f)
         assertEquals(1f, mapped.alpha, 0f)
-        assertRgbHex(0x8A3D38, mapped, "black")
+        assertRgbHex(0x8C3F3A, mapped, "black")
     }
 
     @Test
     fun white_mapsToTheBandCeiling() {
         val mapped = nightVisionStarColor(Color.White)
-        assertEquals(0.80f, mapped.red, 0.004f)
-        assertEquals(0.44f, mapped.green, 0.004f)
-        assertEquals(0.41f, mapped.blue, 0.004f)
-        assertRgbHex(0xCC7069, mapped, "white")
+        assertEquals(203f / 255f, mapped.red, 0.004f)
+        assertEquals(111f / 255f, mapped.green, 0.004f)
+        assertEquals(104f / 255f, mapped.blue, 0.004f)
+        assertRgbHex(0xCB6F68, mapped, "white")
     }
 
     @Test
     fun midGray_clampsToTheFloor() {
         val mapped = nightVisionStarColor(Color(0.5f, 0.5f, 0.5f, 1f))
-        assertEquals(0.54f, mapped.red, 0.004f)
-        assertEquals(0.24f, mapped.green, 0.004f)
-        assertEquals(0.22f, mapped.blue, 0.004f)
+        assertEquals(140f / 255f, mapped.red, 0.004f)
+        assertEquals(63f / 255f, mapped.green, 0.004f)
+        assertEquals(58f / 255f, mapped.blue, 0.004f)
     }
 
     @Test
@@ -71,9 +71,9 @@ class NightVisionColorTest {
     fun nightVisionSpectrum_staysInsideTheRedBand() {
         for ((name, source) in spectrum) {
             val mapped = nightVisionStarColor(source)
-            assertTrue("$name red", mapped.red in 0.54f..0.80f)
-            assertTrue("$name green", mapped.green in 0.24f..0.44f)
-            assertTrue("$name blue", mapped.blue in 0.22f..0.41f)
+            assertTrue("$name red", mapped.red in (140f / 255f - 0.004f)..(203f / 255f + 0.004f))
+            assertTrue("$name green", mapped.green in (63f / 255f - 0.004f)..(111f / 255f + 0.004f))
+            assertTrue("$name blue", mapped.blue in (58f / 255f - 0.004f)..(104f / 255f + 0.004f))
         }
     }
 
@@ -111,5 +111,21 @@ class NightVisionColorTest {
     fun alpha_isPreserved() {
         val mapped = nightVisionStarColor(Color(0.2f, 0.9f, 0.4f, 0.42f))
         assertEquals(0.42f, mapped.alpha, 0.004f)
+    }
+
+    @Test
+    fun midLuminance_mapsLinearlyAcrossTheDocumentedBand() {
+        val source = Color(0.7f, 0.7f, 0.7f, 1f)
+        val luminance = relativeLuminance(source)
+        assertTrue("test colour must sit inside the normalized range", luminance in 0.30..0.72)
+        val t = (luminance - 0.30) / 0.42
+
+        val mapped = nightVisionStarColor(source)
+
+        assertEquals((140.0 + (203.0 - 140.0) * t) / 255.0, mapped.red.toDouble(), 0.005)
+        assertEquals((63.0 + (111.0 - 63.0) * t) / 255.0, mapped.green.toDouble(), 0.005)
+        assertEquals((58.0 + (104.0 - 58.0) * t) / 255.0, mapped.blue.toDouble(), 0.005)
+        assertTrue(mapped.red > 140f / 255f && mapped.red < 203f / 255f)
+        assertEquals(1f, mapped.alpha, 0f)
     }
 }

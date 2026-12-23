@@ -1,12 +1,21 @@
 package com.stardust.app
 
 import android.content.Context
+import android.os.SystemClock
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.FocusRepository
 import com.stardust.app.data.repository.StarRepository
+import com.stardust.app.focus.AndroidInterruptionFilterGateway
+import com.stardust.app.focus.FocusDndManager
+import com.stardust.app.focus.FocusDndPrefs
+import com.stardust.app.focus.FocusSessionController
+import com.stardust.app.focus.FocusSessionPrefs
+import com.stardust.app.focus.focusPrefsStore
+import com.stardust.app.focus.isAirplaneModeOn
+import java.util.UUID
 
 /**
  * Manual dependency container for the process (no Hilt/Koin).
@@ -36,4 +45,28 @@ class AppContainer(
      * so both editors see the same draft and only one submit can be in flight.
      */
     val quickCaptureDraftStore: QuickCaptureDraftStore by lazy { QuickCaptureDraftStore() }
+
+    private val focusPrefsStore by lazy { appContext.focusPrefsStore() }
+
+    private val focusDndManager: FocusDndManager by lazy {
+        FocusDndManager(
+            prefs = FocusDndPrefs(focusPrefsStore),
+            gateway = AndroidInterruptionFilterGateway(appContext),
+        )
+    }
+
+    /** Slice 5 process-scoped Focus state machine. */
+    val focusController: FocusSessionController by lazy {
+        FocusSessionController(
+            dndManager = focusDndManager,
+            sessionPrefs = FocusSessionPrefs(focusPrefsStore),
+            sessionIdFactory = { UUID.randomUUID().toString() },
+            elapsedRealtime = { SystemClock.elapsedRealtime() },
+            wallClock = clock::nowMillis,
+            airplaneModeOn = { appContext.isAirplaneModeOn() },
+            loadCategory = categoryRepository::getById,
+            loadFocusRecord = focusRepository::getById,
+            insertFocusRecord = focusRepository::insert,
+        )
+    }
 }

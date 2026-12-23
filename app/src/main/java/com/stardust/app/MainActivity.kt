@@ -51,4 +51,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         pendingLandingStarId = intent.getStringExtra(EntryRouting.EXTRA_LANDING_STAR_ID)
     }
+
+    override fun onResume() {
+        super.onResume()
+        (application as StardustApp).container.focusController.onAppForegrounded()
+    }
 }
