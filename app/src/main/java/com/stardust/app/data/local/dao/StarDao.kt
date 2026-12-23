@@ -259,6 +259,23 @@ abstract class StarDao {
         return updateParentForMove(id, newParentId, now) > 0
     }
 
+    /**
+     * Delete-Undo helper for a child that was re-parented to its grandparent.
+     * Restores the original parent and — like every restoring write — moves
+     * timestamps and version forward instead of rolling `version` back.
+     */
+    @Query(
+        """
+        UPDATE stars
+        SET parent_id = :parentId,
+            updated_at = :now,
+            last_interacted_at = :now,
+            version = version + 1
+        WHERE id = :id
+        """,
+    )
+    abstract suspend fun restoreParentForUndo(id: String, parentId: String?, now: Long): Int
+
     @Query("SELECT parent_id FROM stars WHERE id = :id LIMIT 1")
     abstract suspend fun getParentId(id: String): String?
 }

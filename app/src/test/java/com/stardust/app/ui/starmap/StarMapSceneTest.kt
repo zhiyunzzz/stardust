@@ -230,6 +230,7 @@ class StarMapSceneTest {
         constellationName = constellation,
         posX = x.toDouble(),
         posY = y.toDouble(),
+        isManualPos = true,
         status = status,
         createdAt = 1L,
         updatedAt = 1L,

@@ -4,9 +4,11 @@ import android.content.Context
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -20,12 +22,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -34,33 +38,48 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stardust.app.AppContainer
+import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
-import com.stardust.app.ui.components.StardustAddStarButton
+import com.stardust.app.data.repository.CategoryRepository
+import com.stardust.app.data.repository.StarDeleteUndo
+import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.ui.components.StardustEmptyHint
+import com.stardust.app.ui.components.StardustGlassAddButton
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.components.StardustTopBar
 import com.stardust.app.ui.components.stardustSkyBackground
 import com.stardust.app.ui.icons.StardustIcons
+import com.stardust.app.ui.settings.StardustSettingsScreen
 import com.stardust.app.ui.theme.StardustTheme
+import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val TAG = "StardustStarMap"
 
+private data class StarDragState(
+    val starId: String,
+    val currentWorld: Offset,
+    val moved: Boolean,
+)
+
 /**
- * L0 star-map route (S2a): connects the Room flows, the 30-day dimming clock
- * and the manual [AppContainer] to the pure render / camera layers.
+ * L0 star-map route: connects the Room flows, the 30-day dimming clock and the
+ * manual [AppContainer] to the pure render / camera layers.
  *
  * [applyDimming] is the reserved bypass for Slice 6 replay: passing `false`
  * makes the snapshot ignore old-fragment dimming without changing timestamps.
@@ -113,9 +132,13 @@ fun StarMapRoute(
     StardustTheme {
         StarMapScreen(
             snapshot = snapshot,
+            stars = stars,
             categories = categories,
             motionTimeNanos = rememberStarMapMotionTicks(motionEnabled),
             motionEnabled = motionEnabled,
+            starRepository = container.starRepository,
+            categoryRepository = container.categoryRepository,
+            clock = container.clock,
             onAddStarClick = onAddStarClick,
             modifier = modifier,
         )
@@ -165,19 +188,26 @@ private fun isStarMapMotionEnabled(context: Context): Boolean {
 
 /**
  * L0 star-map shell: top bar (<= 4 icons), the Canvas, the quiet empty hint,
- * the centred "+" placeholder and the context-only Fit All button.
+ * the centred glass "+" placeholder, the context-only Fit All button, and the
+ * S2b selection / detail / outline / naming / three-way delete overlays.
  */
 @Composable
 internal fun StarMapScreen(
     snapshot: StarRenderSnapshot,
+    stars: List<StarEntity>,
     categories: List<CategoryEntity>,
     motionTimeNanos: androidx.compose.runtime.State<Long>,
     motionEnabled: Boolean,
+    starRepository: StarRepository,
+    categoryRepository: CategoryRepository,
+    clock: AppClock,
     modifier: Modifier = Modifier,
     onAddStarClick: () -> Unit = {},
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
@@ -208,8 +238,8 @@ internal fun StarMapScreen(
     val viewport = userViewport ?: defaultViewport
 
     // If the content bounds shrink while the user is panned (e.g. stars are
-    // deleted in S2b), re-apply the 48dp visibility guard so the camera cannot
-    // be left staring at empty space.
+    // deleted), re-apply the 48dp visibility guard so the camera cannot be left
+    // staring at empty space.
     LaunchedEffect(contentBounds, viewportRect, keepVisiblePx) {
         val current = userViewport ?: return@LaunchedEffect
         val scale = StarMapViewportPolicy.clampScale(current.scale)
@@ -226,11 +256,53 @@ internal fun StarMapScreen(
     }
 
     // Gesture callbacks are recreated once; rememberUpdatedState keeps them
-    // reading the latest camera / bounds without restarting pointerInput.
+    // reading the latest camera / bounds / snapshot without restarting pointerInput.
     val currentViewport by rememberUpdatedState(viewport)
     val currentContentBounds by rememberUpdatedState(contentBounds)
     val currentViewportRect by rememberUpdatedState(viewportRect)
     val currentKeepVisiblePx by rememberUpdatedState(keepVisiblePx)
+    val currentSnapshot by rememberUpdatedState(snapshot)
+    val currentDensityPx by rememberUpdatedState(density.density)
+
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var detailStarId by remember { mutableStateOf<String?>(null) }
+    var outlineRootId by remember { mutableStateOf<String?>(null) }
+    var namingStarId by remember { mutableStateOf<String?>(null) }
+    var deleteStarId by remember { mutableStateOf<String?>(null) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var undoDelete by remember { mutableStateOf<StarDeleteUndo?>(null) }
+    var undoPosition by remember { mutableStateOf<StarPositionUndo?>(null) }
+    var undoPositionLabel by remember { mutableStateOf("已移动星点") }
+    var dragState by remember { mutableStateOf<StarDragState?>(null) }
+
+    val selectedBranchIds = remember(snapshot, selectedId) { snapshot.branchIdsFor(selectedId) }
+    val detailStar = detailStarId?.let { id -> stars.firstOrNull { it.id == id } }
+    val detailNode = detailStar?.let { snapshot.byId[it.id] }
+    val namingStar = namingStarId?.let { id -> stars.firstOrNull { it.id == id } }
+    val deleteStar = deleteStarId?.let { id -> stars.firstOrNull { it.id == id } }
+    val outlineRoot = outlineRootId?.let { snapshot.byId[it] }
+
+    LaunchedEffect(snapshot, selectedId) {
+        if (selectedId != null && snapshot.byId[selectedId] == null) {
+            selectedId = null
+            detailStarId = null
+        }
+    }
+    LaunchedEffect(undoDelete) {
+        val pending = undoDelete ?: return@LaunchedEffect
+        delay(4_000L)
+        if (undoDelete == pending) undoDelete = null
+    }
+    LaunchedEffect(undoPosition) {
+        val pending = undoPosition ?: return@LaunchedEffect
+        delay(4_000L)
+        if (undoPosition == pending) undoPosition = null
+    }
+    BackHandler(
+        enabled = !settingsOpen && outlineRootId == null && selectedId != null && detailStarId == null,
+    ) {
+        selectedId = null
+    }
 
     val fitAllVisible = StarMapViewportPolicy.isFitAllVisible(
         isEmpty = snapshot.isEmpty,
@@ -243,94 +315,330 @@ internal fun StarMapScreen(
         label = "fitAllAlpha",
     )
 
+    val undoLabel = when {
+        undoDelete != null -> "已删除 ${undoDelete!!.deletedStars.size} 颗星"
+        undoPosition != null -> undoPositionLabel
+        else -> null
+    }
+
     Box(modifier = modifier.fillMaxSize().stardustSkyBackground(colors)) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            StardustTopBar(totalCount = snapshot.totalCount)
-            HorizontalDivider(
-                modifier = Modifier.fillMaxWidth(),
-                thickness = stardustHairline(),
-                color = colors.hairline,
+        if (settingsOpen) {
+            StardustSettingsScreen(onBack = { settingsOpen = false })
+        } else if (outlineRootId != null && outlineRoot != null) {
+            StarOutlineScreen(
+                snapshot = snapshot,
+                rootId = outlineRootId!!,
+                onBack = {
+                    detailStarId = outlineRootId
+                    outlineRootId = null
+                },
+                onSelect = { id ->
+                    selectedId = id
+                    detailStarId = id
+                    outlineRootId = null
+                },
             )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .onSizeChanged { canvasSize = it },
-            ) {
-                StarMapCanvas(
-                    snapshot = snapshot,
-                    categories = categories,
-                    viewport = viewport,
-                    canvasSize = canvasSize,
-                    motionTimeNanos = motionTimeNanos,
-                    motionEnabled = motionEnabled,
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                StardustTopBar(
+                    totalCount = snapshot.totalCount,
+                    onMore = { settingsOpen = true },
+                )
+                HorizontalDivider(
+                    modifier = Modifier.fillMaxWidth(),
+                    thickness = stardustHairline(),
+                    color = colors.hairline,
+                )
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTransformGestures { centroid, pan, zoom, _ ->
-                                userViewport = StarMapViewportPolicy.transform(
-                                    viewport = currentViewport,
-                                    pan = pan,
-                                    zoom = zoom,
-                                    centroid = centroid,
-                                    contentBounds = currentContentBounds,
-                                    viewportRect = currentViewportRect,
-                                    keepVisiblePx = currentKeepVisiblePx,
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .onSizeChanged { canvasSize = it },
+                ) {
+                    StarMapCanvas(
+                        snapshot = snapshot,
+                        categories = categories,
+                        viewport = viewport,
+                        canvasSize = canvasSize,
+                        motionTimeNanos = motionTimeNanos,
+                        motionEnabled = motionEnabled,
+                        selectedBranchIds = selectedBranchIds,
+                        draggingId = dragState?.starId,
+                        dragWorld = dragState?.currentWorld,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTransformGestures { centroid, pan, zoom, _ ->
+                                    userViewport = StarMapViewportPolicy.transform(
+                                        viewport = currentViewport,
+                                        pan = pan,
+                                        zoom = zoom,
+                                        centroid = centroid,
+                                        contentBounds = currentContentBounds,
+                                        viewportRect = currentViewportRect,
+                                        keepVisiblePx = currentKeepVisiblePx,
+                                    )
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onTap = { tap ->
+                                        val hit = currentSnapshot.hitTestStar(
+                                            screenPoint = tap,
+                                            viewport = currentViewport,
+                                            densityPx = currentDensityPx,
+                                        )
+                                        if (hit != null) {
+                                            selectedId = hit
+                                            detailStarId = hit
+                                        } else {
+                                            selectedId = null
+                                            detailStarId = null
+                                        }
+                                    },
+                                    onDoubleTap = {
+                                        userViewport = null
+                                        selectedId = null
+                                        detailStarId = null
+                                    },
                                 )
                             }
-                        }
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onDoubleTap = {
-                                    userViewport = null
-                                },
-                            )
-                        },
-                )
-
-                if (snapshot.isEmpty) {
-                    StardustEmptyHint(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(bottom = 36.dp),
-                    )
-                }
-
-                // Fit All stays hidden at the default camera and fades in on the
-                // lower right only after a pan/zoom deviation. Same 18dp bottom
-                // padding as the "+" so both centres share one horizontal line.
-                if (fitAllAlpha > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .navigationBarsPadding()
-                            .padding(end = 20.dp, bottom = 18.dp)
-                            .size(56.dp)
-                            .graphicsLayer { alpha = fitAllAlpha }
-                            .border(
-                                width = stardustHairline(),
-                                color = colors.hairline,
-                                shape = CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        StardustIconButton(
-                            icon = StardustIcons.FitAll,
-                            contentDescription = "适应全部星点",
-                            onClick = {
-                                userViewport = null
+                            .pointerInput(Unit) {
+                                var startWorld = Offset.Zero
+                                var accumulated = Offset.Zero
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { start ->
+                                        val hit = currentSnapshot.hitTestStar(
+                                            screenPoint = start,
+                                            viewport = currentViewport,
+                                            densityPx = currentDensityPx,
+                                        )
+                                        val node = hit?.let { currentSnapshot.byId[it] }
+                                        if (node != null) {
+                                            startWorld = Offset(
+                                                node.posX * currentDensityPx,
+                                                node.posY * currentDensityPx,
+                                            )
+                                            accumulated = Offset.Zero
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            dragState = StarDragState(node.id, startWorld, false)
+                                        }
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        val current = dragState ?: return@detectDragGesturesAfterLongPress
+                                        change.consume()
+                                        accumulated += StarMapViewportPolicy.dragWorldDelta(
+                                            screenDelta = dragAmount,
+                                            scale = currentViewport.scale,
+                                        )
+                                        dragState = current.copy(
+                                            currentWorld = startWorld + accumulated,
+                                            moved = true,
+                                        )
+                                    },
+                                    onDragEnd = {
+                                        val finished = dragState
+                                        dragState = null
+                                        if (finished != null && finished.moved) {
+                                            val node = currentSnapshot.byId[finished.starId]
+                                            if (node != null) {
+                                                undoDelete = null
+                                                undoPosition = StarPositionUndo(
+                                                    starId = finished.starId,
+                                                    previousPosX = node.posX.toDouble(),
+                                                    previousPosY = node.posY.toDouble(),
+                                                    wasManual = node.isManualPos,
+                                                )
+                                                undoPositionLabel = "已移动星点"
+                                                val world = finished.currentWorld
+                                                scope.launch {
+                                                    starRepository.setPosition(
+                                                        finished.starId,
+                                                        (world.x / currentDensityPx).toDouble(),
+                                                        (world.y / currentDensityPx).toDouble(),
+                                                        isManualPos = true,
+                                                        now = clock.nowMillis(),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = { dragState = null },
+                                )
                             },
-                            tint = colors.textSecondary,
+                    )
+
+                    if (snapshot.isEmpty) {
+                        StardustEmptyHint(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(bottom = 36.dp),
+                        )
+                    }
+
+                    // Fit All stays hidden at the default camera and fades in on
+                    // the lower right only after a pan/zoom deviation. Same 46dp
+                    // centre line above the nav bar as the 64dp glass "+" (18+28
+                    // = 14+32 = 46dp).
+                    if (fitAllAlpha > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .navigationBarsPadding()
+                                .padding(end = 20.dp, bottom = 18.dp)
+                                .size(56.dp)
+                                .graphicsLayer { alpha = fitAllAlpha }
+                                .border(
+                                    width = stardustHairline(),
+                                    color = colors.hairline,
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            StardustIconButton(
+                                icon = StardustIcons.FitAll,
+                                contentDescription = "适应全部星点",
+                                onClick = { userViewport = null },
+                                tint = colors.textSecondary,
+                            )
+                        }
+                    }
+
+                    StardustGlassAddButton(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 14.dp),
+                        onClick = onAddStarClick,
+                    )
+
+                    if (undoLabel != null) {
+                        StarUndoBar(
+                            label = undoLabel,
+                            onUndo = {
+                                val pendingDelete = undoDelete
+                                val pendingPosition = undoPosition
+                                if (pendingDelete != null) {
+                                    undoDelete = null
+                                    scope.launch {
+                                        if (starRepository.undoDelete(pendingDelete, clock.nowMillis())) {
+                                            val deletedIds = pendingDelete.deletedStars.mapTo(HashSet()) { it.id }
+                                            val rootId = pendingDelete.deletedStars.firstOrNull {
+                                                it.parentId == null || it.parentId !in deletedIds
+                                            }?.id
+                                            if (rootId != null) {
+                                                selectedId = rootId
+                                                detailStarId = rootId
+                                            }
+                                        }
+                                    }
+                                } else if (pendingPosition != null) {
+                                    undoPosition = null
+                                    scope.launch {
+                                        starRepository.setPosition(
+                                            id = pendingPosition.starId,
+                                            posX = pendingPosition.previousPosX,
+                                            posY = pendingPosition.previousPosY,
+                                            isManualPos = pendingPosition.wasManual,
+                                            now = clock.nowMillis(),
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 92.dp),
                         )
                     }
                 }
+            }
 
-                StardustAddStarButton(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 18.dp),
-                    onClick = onAddStarClick,
+            if (detailStar != null && detailNode != null) {
+                StarDetailDialog(
+                    star = detailStar,
+                    node = detailNode,
+                    snapshot = snapshot,
+                    categories = categories,
+                    starRepository = starRepository,
+                    clock = clock,
+                    onDismiss = {
+                        detailStarId = null
+                        selectedId = null
+                    },
+                    onOpenOutline = {
+                        outlineRootId = detailStar.id
+                        detailStarId = null
+                    },
+                    onOpenNaming = { namingStarId = detailStar.id },
+                    onRequestDelete = { deleteStarId = detailStar.id },
+                    onRestoreAuto = {
+                        val beforeNode = detailNode
+                        undoDelete = null
+                        undoPosition = StarPositionUndo(
+                            starId = detailStar.id,
+                            previousPosX = beforeNode.posX.toDouble(),
+                            previousPosY = beforeNode.posY.toDouble(),
+                            wasManual = beforeNode.isManualPos,
+                        )
+                        undoPositionLabel = "已恢复自动摆位"
+                        detailStarId = null
+                        selectedId = null
+                        scope.launch {
+                            starRepository.setPosition(
+                                id = detailStar.id,
+                                posX = 0.0,
+                                posY = 0.0,
+                                isManualPos = false,
+                                now = clock.nowMillis(),
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (namingStar != null) {
+                StarNamingDialog(
+                    star = namingStar,
+                    onDismiss = { namingStarId = null },
+                    onSave = { name ->
+                        namingStarId = null
+                        scope.launch {
+                            starRepository.setConstellationName(
+                                id = namingStar.id,
+                                name = name,
+                                now = clock.nowMillis(),
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (deleteStar != null) {
+                val directChildCount = snapshot.nodes.count { it.parentId == deleteStar.id }
+                val totalDescendants = snapshot.byId[deleteStar.id]?.descendantCount ?: 0
+                StarDeleteDialog(
+                    star = deleteStar,
+                    directChildCount = directChildCount,
+                    totalDescendants = totalDescendants,
+                    onDismiss = { deleteStarId = null },
+                    onChoose = { mode ->
+                        val target = deleteStar
+                        deleteStarId = null
+                        scope.launch {
+                            val undo = starRepository.deleteStarWithUndo(
+                                id = target.id,
+                                mode = mode,
+                                now = clock.nowMillis(),
+                            )
+                            if (undo != null) {
+                                selectedId = null
+                                detailStarId = null
+                                undoPosition = null
+                                undoDelete = undo
+                            }
+                        }
+                    },
                 )
             }
         }

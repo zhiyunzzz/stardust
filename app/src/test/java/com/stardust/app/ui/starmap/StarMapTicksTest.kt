@@ -24,6 +24,16 @@ class StarMapTicksTest {
     }
 
     @Test
+    fun formatRaShort_usesPaddedWholeHoursAndWrapsAt24() {
+        assertEquals("00h", StarMapTicks.formatRaShort(0))
+        assertEquals("06h", StarMapTicks.formatRaShort(6))
+        assertEquals("12h", StarMapTicks.formatRaShort(12))
+        assertEquals("18h", StarMapTicks.formatRaShort(18))
+        assertEquals("00h", StarMapTicks.formatRaShort(24))
+        assertEquals("23h", StarMapTicks.formatRaShort(-1))
+    }
+
+    @Test
     fun formatDec_signsNonZeroValuesAndClampsToTheCelestialSphere() {
         assertEquals("0°", StarMapTicks.formatDec(0f))
         assertEquals("0°", StarMapTicks.formatDec(-0.4f))
@@ -77,6 +87,38 @@ class StarMapTicksTest {
         assertEquals(450f, ticks.last().worldX, 0f)
         val firstScreenX = ticks.first().worldX * 2f + 100f
         assertTrue(firstScreenX >= 0f && firstScreenX <= landscape.right)
+    }
+
+    @Test
+    fun visibleRaTicks_defaultSpacingThinsToWholeHours_zoomRestoresMinutes() {
+        // 72dp × 3 = 216px minimum spacing at the default 1× camera: 45px/h
+        // forces the 6h step, so only 12h/18h appear and both use short labels.
+        val sparse = StarMapTicks.visibleRaTicks(
+            StarMapViewport(),
+            landscape,
+            densityPx = 3f,
+            minMajorSpacingPx = 216f,
+        )
+        // At the default camera the 360dp-wide viewport spans the full 24h
+        // (1080px world = 24h at 15dp/h); step 6h therefore yields five
+        // majors across the wrapped range.
+        assertEquals(25, sparse.size)
+        val sparseMajors = sparse.filter { it.major }
+        assertEquals(5, sparseMajors.size)
+        assertEquals(listOf("12h", "18h", "00h", "06h", "12h"), sparseMajors.map { it.label })
+        assertTrue(sparseMajors.none { it.label!!.contains("m") })
+
+        // 2× zoom makes 4h fit the same min spacing; labels regain minutes.
+        val zoomed = StarMapTicks.visibleRaTicks(
+            StarMapViewport(offset = androidx.compose.ui.geometry.Offset(100f, 0f), scale = 2f),
+            landscape,
+            densityPx = 3f,
+            minMajorSpacingPx = 216f,
+        )
+        assertEquals(12, zoomed.size)
+        assertEquals(3, zoomed.count { it.major })
+        assertTrue(zoomed.filter { it.major }.all { it.label!!.endsWith("m") })
+        assertTrue(zoomed.filter { it.major }.any { it.label == "12h 00m" })
     }
 
     @Test

@@ -29,6 +29,8 @@ internal const val LANDED_SPIKE_WIDTH_DP: Float = 0.55f
 
 const val LINK_BASE_ALPHA: Float = 0.22f
 const val LINK_DIMMED_ALPHA: Float = 0.10f
+const val LINK_HIGHLIGHT_ALPHA: Float = 0.70f
+const val LINK_DIM_HIGHLIGHT_ALPHA: Float = 0.35f
 
 /**
  * Pure status → ornament contract: RAW has no ornament, INCUBATING adds a
@@ -91,9 +93,15 @@ data class StarGlyph(
 /** A constellation link with a parent→child mineral-colour gradient. */
 @Immutable
 data class StarMapEdge(
+    val parentId: String,
+    val childId: String,
     val from: Offset,
     val to: Offset,
+    val parentColor: Color,
+    val childColor: Color,
+    val baseAlpha: Float,
     val brush: Brush,
+    val highlightBrush: Brush,
     val widthPx: Float,
 )
 
@@ -204,13 +212,28 @@ fun buildStarMapScene(
         val parent = glyphsById[edge.parentId] ?: return@mapNotNull null
         val child = glyphsById[edge.childId] ?: return@mapNotNull null
         val alpha = linkAlphaFor(child.node.isDimmed)
+        val highlightAlpha = if (child.node.isDimmed) LINK_DIM_HIGHLIGHT_ALPHA else LINK_HIGHLIGHT_ALPHA
+        val normalBrush = Brush.linearGradient(
+            colors = listOf(
+                parent.color.copy(alpha = alpha),
+                child.color.copy(alpha = alpha),
+            ),
+            start = parent.world,
+            end = child.world,
+        )
         StarMapEdge(
+            parentId = edge.parentId,
+            childId = edge.childId,
             from = parent.world,
             to = child.world,
-            brush = Brush.linearGradient(
+            parentColor = parent.color,
+            childColor = child.color,
+            baseAlpha = alpha,
+            brush = normalBrush,
+            highlightBrush = Brush.linearGradient(
                 colors = listOf(
-                    parent.color.copy(alpha = alpha),
-                    child.color.copy(alpha = alpha),
+                    parent.color.copy(alpha = highlightAlpha),
+                    child.color.copy(alpha = highlightAlpha),
                 ),
                 start = parent.world,
                 end = child.world,

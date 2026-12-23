@@ -1,6 +1,7 @@
 package com.stardust.app.ui.starmap
 
 import androidx.compose.runtime.Immutable
+import com.stardust.app.core.layout.StarAutoLayout
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
 import kotlin.math.ln
@@ -131,6 +132,10 @@ data class StarRenderSnapshot(
                 uniqueStars.add(star)
             }
             val count = uniqueStars.size
+            // S2b: auto stars get a deterministic golden-angle slot; manual
+            // stars keep their stored coordinates. Every downstream position
+            // (node pos, subtree centroid, viewport fit) consumes this map.
+            val layout = StarAutoLayout.layout(uniqueStars)
 
             // 2. Resolve declared parents to indices; -1 = root or missing parent.
             val declaredParent = IntArray(count) { index ->
@@ -199,8 +204,8 @@ data class StarRenderSnapshot(
 
             // 5. Reverse BFS accumulation: subtree size + positional sums.
             val subtreeSize = IntArray(count) { 1 }
-            val sumX = DoubleArray(count) { uniqueStars[it].posX }
-            val sumY = DoubleArray(count) { uniqueStars[it].posY }
+            val sumX = DoubleArray(count) { layout.getValue(uniqueStars[it].id).x.toDouble() }
+            val sumY = DoubleArray(count) { layout.getValue(uniqueStars[it].id).y.toDouble() }
             for (position in count - 1 downTo 0) {
                 val index = bfsOrder[position]
                 val parent = effectiveParent[index]
@@ -228,6 +233,7 @@ data class StarRenderSnapshot(
                     null
                 }
                 val parentIndex = effectiveParent[index]
+                val position = layout.getValue(star.id)
                 val rawLeaf = star.status == StarStatus.RAW && descendants == 0
                 val dimDue = if (applyDimming && rawLeaf) {
                     star.lastInteractedAt + dimAfterMillis
@@ -247,8 +253,8 @@ data class StarRenderSnapshot(
                         descendantCount = descendants,
                         coreRadiusDp = coreRadiusDpFor(descendants),
                         isDimmed = dimDue != null && nowMillis > dimDue,
-                        posX = star.posX.toFloat(),
-                        posY = star.posY.toFloat(),
+                        posX = position.x,
+                        posY = position.y,
                         isManualPos = star.isManualPos,
                         dimDueAtMillis = dimDue,
                     ),

@@ -15,13 +15,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.stardust.app.R
 import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
@@ -117,11 +120,11 @@ fun StardustEmptyHint(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            StardustIcon(
-                imageVector = StardustIcons.Reignite,
+            Icon(
+                painter = painterResource(R.drawable.ic_empty_reticle),
                 contentDescription = null,
+                modifier = Modifier.size(56.dp),
                 tint = colors.tickMuted.copy(alpha = 0.72f),
-                size = 24.dp,
             )
             Spacer(Modifier.height(16.dp))
             Text(

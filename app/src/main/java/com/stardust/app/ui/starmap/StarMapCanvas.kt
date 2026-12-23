@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -53,6 +54,9 @@ internal fun StarMapCanvas(
     motionTimeNanos: State<Long>,
     motionEnabled: Boolean,
     modifier: Modifier = Modifier,
+    selectedBranchIds: Set<String> = emptySet(),
+    draggingId: String? = null,
+    dragWorld: Offset? = null,
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -73,7 +77,8 @@ internal fun StarMapCanvas(
     val viewportRect = remember(canvasSize) {
         Rect(0f, 0f, canvasSize.width.toFloat(), canvasSize.height.toFloat())
     }
-    val minMajorSpacingPx = with(density) { 56.dp.toPx() }
+    // Sparse at the default camera (whole-hour short labels), denser on zoom.
+    val minMajorSpacingPx = with(density) { 72.dp.toPx() }
     val raTicks = remember(viewport, viewportRect, densityPx, minMajorSpacingPx) {
         StarMapTicks.visibleRaTicks(
             viewport = viewport,
@@ -134,23 +139,52 @@ internal fun StarMapCanvas(
             // The world pass is scaled; compensate so an edge never becomes
             // thinner than one physical pixel on screen (screen = world * scale).
             val minWorldStroke = hairlinePx / viewport.scale.coerceAtLeast(0.01f)
+            val selectionActive = selectedBranchIds.isNotEmpty()
+            val preview = dragWorld?.takeIf { draggingId != null }
             for (edge in scene.edges) {
+                val dragEdge = preview != null && (edge.parentId == draggingId || edge.childId == draggingId)
+                val fromWorld = if (dragEdge && edge.parentId == draggingId) preview!! else edge.from
+                val toWorld = if (dragEdge && edge.childId == draggingId) preview!! else edge.to
+                val edgeSelected = !selectionActive ||
+                    (edge.parentId in selectedBranchIds && edge.childId in selectedBranchIds)
+                val brush = when {
+                    dragEdge -> Brush.linearGradient(
+                        colors = listOf(
+                            edge.parentColor.copy(alpha = edge.baseAlpha),
+                            edge.childColor.copy(alpha = edge.baseAlpha),
+                        ),
+                        start = fromWorld,
+                        end = toWorld,
+                    )
+                    selectionActive && edgeSelected -> edge.highlightBrush
+                    else -> edge.brush
+                }
                 drawLine(
-                    brush = edge.brush,
-                    start = edge.from,
-                    end = edge.to,
+                    brush = brush,
+                    start = fromWorld,
+                    end = toWorld,
                     strokeWidth = max(edge.widthPx, minWorldStroke),
                     cap = StrokeCap.Round,
+                    alpha = if (selectionActive && !edgeSelected) 0.30f else 1f,
                 )
             }
             for (glyph in scene.stars) {
+                val isDragging = preview != null && glyph.node.id == draggingId
+                val world = if (isDragging) preview!! else glyph.world
+                val emphasis = when {
+                    !selectionActive -> 1f
+                    glyph.node.id in selectedBranchIds -> 1f
+                    else -> 0.30f
+                }
                 drawStarGlyph(
-                    glyph = glyph,
+                    glyph = if (isDragging) movedGlyphAt(glyph, world, density.density) else glyph,
+                    world = world,
                     seconds = seconds,
                     motionEnabled = motionEnabled,
                     hairlinePx = hairlinePx,
                     minWorldStroke = minWorldStroke,
                     dashEffect = dashEffect,
+                    emphasis = emphasis,
                 )
             }
         }
@@ -239,14 +273,15 @@ private fun DrawScope.drawTickRulers(
 
 private fun DrawScope.drawStarGlyph(
     glyph: StarGlyph,
+    world: Offset,
     seconds: Float,
     motionEnabled: Boolean,
     hairlinePx: Float,
     minWorldStroke: Float,
     dashEffect: PathEffect,
+    emphasis: Float,
 ) {
     val node = glyph.node
-    val world = glyph.world
     val r = (node.coreRadiusDp * density).coerceAtLeast(1f)
     val dim = if (node.isDimmed) STAR_DIM_BRIGHTNESS else 1f
 
@@ -264,21 +299,21 @@ private fun DrawScope.drawStarGlyph(
         brush = glyph.outerHalo,
         radius = r * 3.2f,
         center = world,
-        alpha = (dim * breathFactor).coerceIn(0f, 1f),
+        alpha = (dim * breathFactor * emphasis).coerceIn(0f, 1f),
     )
     // Layer 2: inner halo (r×1.8).
     drawCircle(
         brush = glyph.innerHalo,
         radius = r * 1.8f,
         center = world,
-        alpha = (dim * breathFactor).coerceIn(0f, 1f),
+        alpha = (dim * breathFactor * emphasis).coerceIn(0f, 1f),
     )
     // Layer 3: near-white core (r×0.85), softly breathing only for RAW.
     drawCircle(
         color = glyph.coreColor,
         radius = r * 0.85f,
         center = world,
-        alpha = (dim * (0.92f + 0.08f * breathFactor)).coerceIn(0f, 1f),
+        alpha = (dim * (0.92f + 0.08f * breathFactor) * emphasis).coerceIn(0f, 1f),
     )
 
     when (node.status.ornament()) {
@@ -290,7 +325,7 @@ private fun DrawScope.drawStarGlyph(
                 color = glyph.color.copy(alpha = 0.70f),
                 radius = ringRadius,
                 center = world,
-                alpha = dim,
+                alpha = dim * emphasis,
                 style = Stroke(width = ringWidth, pathEffect = dashEffect),
             )
             // One slow orbiting particle (8–12s), static phase when motion is off.
@@ -304,7 +339,7 @@ private fun DrawScope.drawStarGlyph(
                 color = glyph.coreColor,
                 radius = max(0.75f * density, hairlinePx * 0.5f),
                 center = particle,
-                alpha = dim,
+                alpha = dim * emphasis,
             )
         }
         StarOrnament.SOLID_RING_AND_SPIKES -> {
@@ -313,7 +348,7 @@ private fun DrawScope.drawStarGlyph(
                 color = glyph.color.copy(alpha = 0.72f),
                 radius = r * 1.6f,
                 center = world,
-                alpha = dim,
+                alpha = dim * emphasis,
                 style = Stroke(width = ringWidth),
             )
             val spike = r * 2.1f
@@ -324,7 +359,7 @@ private fun DrawScope.drawStarGlyph(
                 end = Offset(world.x + spike, world.y),
                 strokeWidth = spikeWidth,
                 cap = StrokeCap.Round,
-                alpha = dim * 0.85f,
+                alpha = dim * emphasis * 0.85f,
             )
             drawLine(
                 color = glyph.coreColor,
@@ -332,10 +367,29 @@ private fun DrawScope.drawStarGlyph(
                 end = Offset(world.x, world.y + spike),
                 strokeWidth = spikeWidth,
                 cap = StrokeCap.Round,
-                alpha = dim * 0.85f,
+                alpha = dim * emphasis * 0.85f,
             )
         }
     }
+}
+
+/** Re-centres the cached halos when a star is being dragged to a preview position. */
+private fun movedGlyphAt(glyph: StarGlyph, world: Offset, densityPx: Float): StarGlyph {
+    val density = densityPx.coerceAtLeast(0.1f)
+    val r = (glyph.node.coreRadiusDp * density).coerceAtLeast(1f)
+    return glyph.copy(
+        world = world,
+        outerHalo = Brush.radialGradient(
+            colors = listOf(glyph.color.copy(alpha = STAR_HALO_OUTER_ALPHA), glyph.color.copy(alpha = 0f)),
+            center = world,
+            radius = r * STAR_HALO_OUTER_RADIUS_MULTIPLIER,
+        ),
+        innerHalo = Brush.radialGradient(
+            colors = listOf(glyph.color.copy(alpha = STAR_HALO_INNER_ALPHA), glyph.color.copy(alpha = 0f)),
+            center = world,
+            radius = r * STAR_HALO_INNER_RADIUS_MULTIPLIER,
+        ),
+    )
 }
 
 private fun DrawScope.drawConstellationLabels(

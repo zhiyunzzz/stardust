@@ -55,6 +55,10 @@ object StarMapTicks {
         return String.format(Locale.ROOT, "%02dh %02dm", totalMinutes / 60, totalMinutes % 60)
     }
 
+    /** Short default-zoom RA label for a whole hour, e.g. 6 -> "06h". */
+    fun formatRaShort(hours: Int): String =
+        String.format(Locale.ROOT, "%02dh", floorMod(hours, HOURS_PER_DAY))
+
     /** Formats e.g. 18 as "+18°", -6 as "-6°", 0 as "0°". */
     fun formatDec(degrees: Float): String {
         val rounded = degrees.roundToInt().coerceIn(DEC_MIN_DEGREES, DEC_MAX_DEGREES)
@@ -64,7 +68,9 @@ object StarMapTicks {
     /**
      * Visible RA ticks for [viewport] inside [viewportRect]. Minor ticks are
      * every hour; major ticks pick the smallest step from [RA_MAJOR_STEPS]
-     * whose screen spacing is at least [minMajorSpacingPx].
+     * whose screen spacing is at least [minMajorSpacingPx]. Sparse default
+     * steps (>= 6h) use short whole-hour labels ("00h"/"06h"/...) so the
+     * default map stays quiet; zooming in to denser steps restores minutes.
      */
     fun visibleRaTicks(
         viewport: StarMapViewport,
@@ -88,10 +94,15 @@ object StarMapTicks {
         return (firstHour..lastHour).map { hour ->
             val worldX = (hour - 12f) * DP_PER_RA_HOUR * densityPx
             val major = floorMod(hour, majorStep) == 0
+            val normalizedHour = floorMod(hour, HOURS_PER_DAY)
             RaTick(
                 worldX = worldX,
                 major = major,
-                label = if (major) formatRa(floorMod(hour, HOURS_PER_DAY).toFloat()) else null,
+                label = if (major) {
+                    if (majorStep >= 6) formatRaShort(normalizedHour) else formatRa(normalizedHour.toFloat())
+                } else {
+                    null
+                },
             )
         }
     }

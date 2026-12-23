@@ -207,6 +207,15 @@ class StarMapViewportTest {
         assertClose(8f, back.y)
     }
 
+    @Test
+    fun dragWorldDelta_dividesScreenPixelsByZoomToStayUnderTheFinger() {
+        assertEquals(Offset(20f, 10f), StarMapViewportPolicy.dragWorldDelta(Offset(20f, 10f), 1f))
+        assertEquals(Offset(40f, -20f), StarMapViewportPolicy.dragWorldDelta(Offset(20f, -10f), 0.5f))
+        assertEquals(Offset(10f, -5f), StarMapViewportPolicy.dragWorldDelta(Offset(20f, -10f), 2f))
+        assertEquals(Offset(20f, -10f), StarMapViewportPolicy.dragWorldDelta(Offset(20f, -10f), 0f))
+        assertEquals(Offset(20f, -10f), StarMapViewportPolicy.dragWorldDelta(Offset(20f, -10f), Float.NaN))
+    }
+
     private fun renderNode(
         id: String,
         posX: Float,

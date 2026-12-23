@@ -184,6 +184,16 @@ object StarMapViewportPolicy {
         return StarRenderPoint((screen.x - viewport.offset.x) / s, (screen.y - viewport.offset.y) / s)
     }
 
+    /**
+     * Drag deltas arrive in screen pixels but a dragged star lives in world
+     * coordinates. Divide by the camera scale so the star stays under the
+     * finger at every zoom level (0.4x..4x).
+     */
+    fun dragWorldDelta(screenDelta: Offset, scale: Float): Offset {
+        val safeScale = if (scale.isFinite() && scale > 1e-4f) scale else 1f
+        return screenDelta / safeScale
+    }
+
     private fun clampAxis(value: Float, low: Float, high: Float): Float =
         if (low > high) (low + high) * 0.5f else value.coerceIn(low, high)
 }

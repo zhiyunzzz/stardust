@@ -1,5 +1,6 @@
 package com.stardust.app.ui.starmap
 
+import com.stardust.app.core.layout.StarAutoLayout
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
 import org.junit.Assert.assertEquals
@@ -307,7 +308,7 @@ class StarRenderSnapshotTest {
             star("b3", parentId = "blankName", posX = -4.0, posY = -4.0),
         )
 
-        val snapshot = StarRenderSnapshot.build(entities, nowMillis = 1_000L)
+        val snapshot = StarRenderSnapshot.build(entities.map { it.copy(isManualPos = true) }, nowMillis = 1_000L)
 
         val named = snapshot.byId.getValue("named")
         assertEquals("织女", named.constellationName)
@@ -329,6 +330,7 @@ class StarRenderSnapshotTest {
             categoryId = "cat-2",
             posX = 3.0,
             posY = 4.0,
+            isManualPos = true,
         )
         val root = star(
             id = "root",
@@ -432,5 +434,24 @@ class StarRenderSnapshotTest {
         assertEquals(3.0f, StarRenderSnapshot.coreRadiusDpFor(0), 0.0f)
         assertEquals(StarRenderSnapshot.MAX_CORE_RADIUS_DP, StarRenderSnapshot.coreRadiusDpFor(19), 0.0f)
         assertEquals(StarRenderSnapshot.MAX_CORE_RADIUS_DP, StarRenderSnapshot.coreRadiusDpFor(10_000), 0.0f)
+    }
+
+    @Test
+    fun autoLayoutDrivesNonManualStars_andManualCoordinatesAreKept() {
+        val entities = listOf(
+            star("manual", posX = 33.0, posY = -44.0, isManualPos = true).copy(createdAt = 1_000L),
+            star("auto", posX = 999.0, posY = 999.0, isManualPos = false).copy(createdAt = 2_000L),
+        )
+        val snapshot = StarRenderSnapshot.build(entities, nowMillis = 2_000L)
+
+        val manual = snapshot.byId.getValue("manual")
+        val auto = snapshot.byId.getValue("auto")
+        assertEquals(33.0f, manual.posX, 0.0f)
+        assertEquals(-44.0f, manual.posY, 0.0f)
+        assertTrue(manual.isManualPos)
+        val expected = StarAutoLayout.positionFor(1)
+        assertEquals(expected.x, auto.posX, 1e-4f)
+        assertEquals(expected.y, auto.posY, 1e-4f)
+        assertFalse(auto.isManualPos)
     }
 }
