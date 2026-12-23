@@ -20,11 +20,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.stardust.app.BuildConfig
+import com.stardust.app.entry.ShortcutPin
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.starmap.ActionButton
@@ -130,6 +136,32 @@ fun StardustSettingsScreen(
                         )
                     }
                 }
+                if (section.title == "显示与快捷方式") {
+                    val context = LocalContext.current
+                    var shortcutMessage by remember { mutableStateOf<String?>(null) }
+                    Row(
+                        modifier = Modifier.padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ActionButton(
+                            text = "固定到桌面",
+                            onClick = { shortcutMessage = ShortcutPin.request(context).message },
+                        )
+                        ActionButton(
+                            text = "打开应用详情",
+                            onClick = { ShortcutPin.openAppDetails(context) },
+                        )
+                    }
+                    InlineNote(
+                        "部分国行 ROM 需要到「应用详情 → 权限」手动开启「桌面快捷方式」。",
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    if (shortcutMessage != null) {
+                        InlineNote(shortcutMessage!!, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
             }
             if (BuildConfig.DEBUG) {
                 Text(
@@ -199,6 +231,13 @@ private val SETTINGS_SECTIONS = listOf(
             SettingsRow("跟随系统减动效 / 省电冻结", "已生效 · S2b", live = true),
             SettingsRow("长按拖星 · 4 秒撤销", "已生效 · S2b", live = true),
             SettingsRow("手势灵敏度", "计划 · S2b 后续"),
+        ),
+    ),
+    SettingsSection(
+        "显示与快捷方式",
+        listOf(
+            SettingsRow("固定「落星」到桌面", "已生效 · S4", live = true),
+            SettingsRow("国行 ROM 桌面快捷方式权限", "系统应用详情 → 权限", live = true),
         ),
     ),
     SettingsSection(

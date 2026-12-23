@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">星屑</string>
+    <string name="shortcut_quick_capture_short">落星</string>
+    <string name="shortcut_quick_capture_long">落一颗新星</string>
+    <string name="shortcut_quick_capture_disabled">落星快捷方式不可用</string>
+    <string name="tile_label">落星</string>
+    <string name="tile_content_description">打开星屑秒记浮层</string>
 </resources>

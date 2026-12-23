@@ -1,27 +1,33 @@
 # PROGRESS
 
-- **Current State**：`main`，HEAD `5bb610f`；S1a–S2b 已 Gate 2 PASS；**S3 已提交 `5bb610f`，plan-reviewer 复审 PASS（0 Blocker，5 条可带走 Minor），待用户 S3 Gate 2 验收**。未进入 S4（无 `QuickCaptureActivity` / Shortcut / `TileService` / `ACTION_SEND`）。
-- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`（待用户 Gate 2）。
-- **S3 Scope Landed（`5bb610f`，24 files / +2363 −71）**：
-  - **L0「+」**：76dp 热区 / 70dp 玻璃（68–72 带内）、`+` 29dp / 1.9dp、3dp 垫圈；`+` 底 20dp、`FitAll` 56dp 盒底 30dp → 实测两者中心同在 y=2214；API31+ 24dp 局部模糊 + 135° 1.25dp 高光，API26–30 烟色 fallback；无均匀亮环/白高光/噪点。
-  - **秒记**：`core/capture/QuickCaptureDraft.kt`（≤2000/非空校验、草稿状态机防双提交、`AppContainer.quickCaptureDraftStore` 单实例）；`QuickCaptureSheet.kt` 为 **Activity 内 overlay**（非 Dialog；`BackHandler`；`imePadding`+滚动生效）；头部固定「收起 / 落星」主按钮，**键盘弹起也可直接点**；正文+计数、分类芯片默认选中「未分类」（点其它切换，尾端 `+ 新建分类` 叠 1 层）、状态三选项常显（默认原星，可显式选）、挂载父星默认折叠、`落星中…` 禁改；`MainActivity` 移除 Toast；保存走 `StarRepository.create`（version=1、三时间戳同步、LANDED 才写 landed_at），成功重置草稿 + 触发落星动效、不再从前快照预选（避免选中 race）；`catch (CancellationException)` 复位后再抛；提交前校验父星/分类存在（分类失效则清回未分类并提示重试）。
-  - **分类**：`core/category/CategoryRules.kt`（名称 1–20 字：仅非空+≤20；5 个低饱和预设；`#RRGGBB` 归一化；sortOrder）；`CategoryManagementScreen.kt`（独立子页：行显示「N 颗星 · 排序 S · #HEX」、新建/编辑名称+色板、删除确认弹窗）；设置分类行真实入口；删除复用 `CategoryRepository.deleteCategory` 事务（星 `category_id`→NULL + updated_at/version++、清 `focus_sessions.focus_category_id`、不删星）。
-  - **动效**：`ui/starmap/StarLanding.kt`（`NEW_STAR`/`REIGNITE`；420ms 贝塞尔光尘、380–680ms 光丝、总 760ms）；`StarMapCanvas` landingEffect/landingOrigin 层；`StarMapScreen` 在秒记 onSaved 与详情 onReignited 触发；`isStarMapMotionEnabled=false`（减动效/省电）走 360ms 静态降级、不跑逐帧。
-  - **Debug 造数**：`core/debug/DebugSeedPlanner.kt`（50/150；120 天跨度；5/10 根 4 层 = 5/10/15/20 与 10/20/40/80；每个 depth-1/2 有子；2 个命名星座；RAW 叶含 dim 候选；category 循环；id `debug-<hex>-NNN`）；`StarRepository.seedDebugStars/clearDebugSeedStars`（事务：先清旧 debug；非 debug 子星上挂最近非 debug 祖先；最深优先删；父先子后插）；设置页仅 `if (BuildConfig.DEBUG)` 显示 50/150/清空；`app/build.gradle.kts` 仅加 `buildConfig = true`（无新依赖；AGENTS/toml/schema 未改）。
-  - **测试**：新增 `QuickCaptureDraftTest` 4、`CategoryRulesTest` 4、`DebugSeedPlannerTest` 4、`StarLandingTimelineTest` 5、`StarDebugSeedTest` 3（+20，总 **161 tests / 26 suites**）。
-  - **首轮复审修复**：IME 遮挡（见上）；`docs/DESIGN_SYSTEM.md` §7 L0/L1 + §8-4/5 同步（+ 70/76dp、抬 20dp、默认未分类、状态三选项、≤2 层）；`docs/GATE1_PLAN.md` 头部状态改「S1a–S2b 已 Pass，S3 进行中」；`CategoryRules` 注释 §2.3；`DebugSeedPlannerTest` 改比结构父链形状（id 含 seed）；`onSaved` 不再设 `selectedId`。
-- **Verification（2026-12-23，日志 `C:\Users\Lenovo\AppData\Local\Temp\sd-build\`）**：
-  - `testDebugUnitTest` → **PASS**：26 files / **161 tests** / 0 fail / 0 err / 0 skip，16s（`s3-test-5.log`；仅 1 条 Compose BasicTextField deprecation warning）。
-  - `assembleDebug` → **PASS**：2s；APK **13,890,046 bytes**，sha256 `394e840cfcc2f30e679bef52ced8de352d04cc4619761741bc66b1b9da4ed8eb`（`s3-assemble-4.log`）。
-  - `lintDebug` → **PASS**：33s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable；`s3-lint-3.log`）。
-  - `assembleRelease`（额外守卫）→ **PASS**：40s，`app-release-unsigned.apk` 9,560,945 bytes；release DEX 不含「调试与造数 / 灌注 50 星 / 灌注 150 星 / 清空造数 / 仅 Debug 构建」5 条 UI 文案；类名 `DebugSeedPlanner`/`seedDebugStars` 仍在（未混淆的验证事实；入口已由 `BuildConfig.DEBUG` 消去；未装 release）。
-  - **真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13 / API33 / 360dp）**：
-    - 空态 → 设置 → 分类管理空态 → 新建 `SmokeCat`（#DFC088）→ Debug 灌注 50 → `50 颗星`（`s3-seeded-map.png`：稀疏 RA 短标、2 个命名星座、4 层树）→ 分类管理行实际显示「**50 颗星 · 排序 0 · #DFC088**」（无「已落地数」）→ 删除分类 → 50 星保留、全褪银白/version 2/category NULL（`s3-after-cat-delete-map2.png` 是手动平移后视口；FitAll 因此出现，与 `+` 中心同 y=2214）→ 点 + 打开秒记（`s3-quickcapture-empty.png`）→ 输入 `S3smoke` + 新建 `QCat` → 落星 → `51 颗星`；DB：RAW、v1、三时间戳同值、landed_at NULL、parent NULL、category=QCat → 清空造数 → `1 颗星` → 录屏第二次秒记 `animation`（`s3-landing.mp4` + `s3-landing-sheet4.png`：`落星中…` 后新星周围可见粒子光尘）→ 编辑分类 `QCat→QCat2`（DB 同步）→ 恢复原始空库 `0 颗星`。
-    - **IME 复测（最终版）**：键盘弹起时 UI dump 含头部「落星」`[882,127][960,173]` 与「收起」`[684,127][762,173]`（`s3-ime-open3.png/.xml`）；输入 `ImeFix` 后直接点 `(921,150)` → 浮层关闭、`1 颗星`（`s3-ime-saved.png/.xml`）；DB `ImeFix / RAW / cat NULL / parent NULL / v1 / 三时间戳 1798021355626 / landed NULL / is_debug_seed 0`；恢复 `orig-stardust.db` → `0 颗星`（`s3-restored-final.png/.xml`）；无 FATAL EXCEPTION。
-- **Known Issues / Constraints**：
-  - 50 星 debug seed 下两处星座注记轻微重叠（`s3-seeded-map.png`，仅 debug 灌数密度）。
-  - 减动效/省电分支（`isStarMapMotionEnabled=false`）未在真机切换验证，仅单测+代码路径；`screenrecord` 证正常态粒子可见。
-  - 真机烟测中「整棵子树删除/减动效切换」未逐项复测；S2b 的拖星/命名保存已由用户在 S2b 验收。
-  - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite 用；乐观锁 CAS 仍延后 S7。
-- **复审遗留（plan-reviewer PASS 的可带走 Minor，均不阻塞）**：① header（含落星）仍在 `verticalScroll` 内（360dp/默认字体键盘弹起可见；大字体/小屏滚动可能移出；后续可移出滚动区）；② `BackHandler(enabled = !submitting)` 提交中不拦截返回（极端情况返回会退出 Activity，写入仍会完成；可改为无条件消费）；③ `StarDebugSeedTest` 未补 debug 环残余 / 多非 debug 子星两防御用例；④ release DEX 无 5 条 debug UI 文案但类名仍存在（未混淆；AC「不含压测入口」成立）；⑤ `DESIGN_SYSTEM.md:181` API26–30「1px 对角高光边」措辞与 1.25dp 实现属 S2b 遗留。
-- **Next Exact Step**：等待用户 **S3 Gate 2** 验收；用户放行 S4 前不启动 `QuickCaptureActivity` / Shortcut / `TileService` / `ACTION_SEND`（严禁自动进 S4）。
+- **Current State**：`main`；**S1a–S3 已通过 Gate 2 并提交**；**S4 收尾完成、复审 PASS，提交后停在 S4 Gate 2 等待验收**。未进入 S5。
+- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`（均 Gate 2 PASS）。
+- **S4 Scope Landed（已提交，待 Gate 2）**：
+  - 纯逻辑：`core/capture/ShareTextSanitizer.kt`（仅 SEND + text/plain；CRLF/制表符/BOM/零宽/双向控制/C0-C1 清洗、trim、按 code point ≤2000 截断、empty/ready）；`core/entry/EntryRouting.kt`（`ACTION_QUICK_CAPTURE`、`EXTRA_LANDING_STAR_ID`、`TileLaunchPolicy`：sdk≥34→`PENDING_INTENT_API_34_PLUS`、否则 legacy；tile `isLocked`→unlockFirst）。
+  - entry：`entry/QuickCaptureActivity.kt`（透明宿主 + `QuickCaptureRoute`，保存后带 `EXTRA_LANDING_STAR_ID` 回 `MainActivity`，finish）；`entry/ShareReceiver.kt`（ComponentActivity；不支持/空/超长处理+Toast；`runCatching` 取 TEXT；`starRepository.create(... RAW)` 后带 landing id 回 MainActivity；双触发防护 lifecycleScope + finally finish）；`entry/ShortcutPin.kt`（`ShortcutPin.request/isPinned/openAppDetails` + `ShortcutPinReceiver` 回调 Toast、`INSTALL_SHORTCUT` 声明；国行 ROM 提示）；`entry/StardustTileService.kt`（API 34+ PendingIntent `startActivityAndCollapse`，API 33 legacy overload `@SuppressLint`，`unlockAndRun` unguarded，`isLocked` SDK≥P 守卫）。
+  - 复用秒记：`ui/starmap/QuickCaptureRoute.kt`（收集 categories/stars、`applyDimming=false`、QuickCaptureSheet、共享 `container.quickCaptureDraftStore`）；`QuickCaptureSheet` header 移出滚动区（仅 body 滚动）、`BackHandler` 提交中无条件消费、insets 改 `WindowInsets.navigationBars.union(WindowInsets.ime)`、新增 `modifier` 参数；`StarMapRoute/StarMapScreen` 增 `pendingLandingStarId` / `onPendingLandingConsumed`（LaunchedEffect 触发 NEW_STAR landing + haptic）；`MainActivity` 仅首次 `onCreate`（`savedInstanceState == null`）读 landing extra，`onNewIntent` 更新；消费后清 pending state 并 `removeExtra`（防配置变更重放）；设置页加「显示与快捷方式」：固定到桌面（结果提示）+ 打开应用详情；`res/xml/shortcuts.xml`（静态 `quick_capture`，`落星/落一颗新星`）；`ic_capture_entry.xml`；manifest：`INSTALL_SHORTCUT`、shortcuts meta、QuickCaptureActivity、ShareReceiver(SEND text/plain)、StardustTileService(BIND_QUICK_SETTINGS_TILE)、ShortcutPinReceiver；strings 5 条；`Theme.Stardust.Translucent`；`DESIGN_SYSTEM.md:181` 改 1.25dp；GATE1 头部状态改 S4 进行中。
+  - 无新依赖；`app/build.gradle.kts`/`libs.versions.toml`/`AGENTS.md`/schema **未改**。
+  - 测试：`ShareTextSanitizerTest` 6、`EntryRoutingTest` 3（+9 → **170 tests / 28 suites**）。
+- **Verification（最新收尾重跑，2026-12-23 19:14；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`（JDK 17.0.21.1），`ANDROID_HOME=D:\Android\Sdk`）**：
+  - `.\gradlew.bat testDebugUnitTest assembleDebug lintDebug --console=plain` → **BUILD SUCCESSFUL in 59s**；60 actionable tasks: 17 executed, 43 up-to-date；exit 0。
+  - `testDebugUnitTest` → **PASS**：28 suites / **170 tests** / 0 failures / 0 errors / 0 skipped（本次执行）。
+  - `assembleDebug` → **PASS**：本次执行；APK **13,891,612 bytes**，sha256 `ae14e08c0f7747cba8c6a695fca6a4481818a7b9eaa332d3f773903ead7ae9b4`。
+  - `lintDebug` → **PASS**：本次执行；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
+  - **真机既有记录（收尾 Minor 修复前；2026-12-23 18:46:06 安装 APK；本轮未重跑）— vivo V2279A（`10AD5N2B0Z000SS`，Android 13 / API33 / 360dp）**：
+    - 冷启 `QuickCaptureActivity`：`TotalTime 1651ms`；IME 弹起时头部「收起」[684,109..762,155] + 「落星」[882,109..960,155] 可见（`s4-quickactivity-cold.png`）；输入 `S4note` 点落星 → MainActivity `1 颗星`，DB RAW/v1/三时间戳同值/landed NULL/parent NULL；`收起` 丢弃 → DB 仍 1 条。
+    - `ACTION_SEND` `SharedS4` → `2 颗星`，DB 新增 RAW v1；`2050` 个 `b` → 新星 content **2000**；恢复空库后空分享（`'   '` 正确远程引号）→ 不启动、DB **0** 条。注意：空分享若经 adb 普通传参会吞空格误把 `-n` 当 TEXT；已用整条 `adb shell "..."` 单引号重测，非 App 缺陷。
+    - QS Tile：`cmd statusbar add-tile com.stardust.app/.entry.StardustTileService`；直接 `click-tile`（面板未展开）未唤起；`expand-settings` 后见「落星」tile（content-desc bounds `[114,2187][291,2318]`，仅图标）；点 (202,2252) → QuickCaptureActivity 焦点成功（`s4-tile-click2.png`，API 33 legacy 分支）。
+    - 快捷方式：设置「固定到桌面」→ 页面「已发出固定请求…」+ 国行 ROM 提示（`s4-shortcut-pin.png`）；**等 3s 无系统弹窗，HOME 后 launcher 无「落星」icon** → `requestPinShortcut` 请求已发出但 vivo 桌面未落地（回调/桌面图标 `PARTIAL / MANUAL_PENDING`；不阻塞，已给「打开应用详情 → 权限」指引）；点「打开应用详情」→ 系统 `InstalledAppDetails`（星屑/权限）成功（`s4-app-details.png/.xml`）。
+    - 测毕已恢复 `orig-stardust.db` → DB **0 stars / 0 categories**，无 FATAL EXCEPTION。
+- **Review（plan-reviewer 复审）**：**PASS — 0 Blocker**；已修 #1/#2（`MainActivity`：仅首次 `onCreate` 取 landing extra、消费后清 state + `removeExtra`，防配置变更重放；`ShortcutPin`：回调注释按 AOSP 口径更正）。其余 5 条 Minor 不阻塞，带入 S4 Gate 2：
+  - 死契约清理；
+  - sanitizer 2000 口径；
+  - landing `motionTimeNanos=0`；
+  - `assembleRelease` / map `+` 回归（未运行，待 Gate 2 处理）；
+  - `QuickCaptureActivity` 导出权限风险。
+- **Known Issues / Constraints（带入 S4 Gate 2）**：
+  - API 34+ `PendingIntent` + `unlockAndRun` 路径由 `TileLaunchPolicy` 单测覆盖；真机为 API 33 无法运行该分支（`MANUAL_PENDING`）。
+  - vivo launcher 等 3s 无固定确认弹窗、HOME 后无「落星」图标，`ShortcutPinReceiver` 回调未真机触发（回调/桌面图标 `PARTIAL / MANUAL_PENDING`）；固定入口、发送固定请求、国行 ROM 提示、应用详情跳转已验证。
+  - `ACTION_SEND` 落星后的 landing 动效复用 QuickCapture 同一 pending 通道，未单独录屏（仅验证回 MainActivity 与 DB，`PARTIAL`）。
+  - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite；乐观锁 CAS 仍延后 S7。
+- **Next Exact Step**：停在 **S4 Gate 2** 向人类汇报并等待验收；验收前不进入 S5、不做额外功能改动。

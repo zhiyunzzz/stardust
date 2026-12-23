@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- S4: needed by some OEM launchers before they accept requestPinShortcut. -->
+    <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT" />
+
     <application
         android:name=".StardustApp"
         android:allowBackup="false"
@@ -23,7 +26,49 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- S4 transparent quick-capture entry; shares the draft store with the in-map sheet. -->
+        <activity
+            android:name=".entry.QuickCaptureActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.Stardust.Translucent"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- S4 ACTION_SEND text/plain receiver (transparent, no UI). -->
+        <activity
+            android:name=".entry.ShareReceiver"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Stardust.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- S4 Quick Settings tile; API 34+ uses PendingIntent startActivityAndCollapse. -->
+        <service
+            android:name=".entry.StardustTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_capture_entry"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Result callback for requestPinShortcut (explicit PendingIntent only). -->
+        <receiver
+            android:name=".entry.ShortcutPinReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

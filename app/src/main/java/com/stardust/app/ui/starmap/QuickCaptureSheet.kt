@@ -12,15 +12,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,6 +86,7 @@ internal fun QuickCaptureSheet(
     clock: AppClock,
     onDismiss: () -> Unit,
     onSaved: (StarEntity) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = StardustTheme.colors
     val scope = rememberCoroutineScope()
@@ -163,12 +167,16 @@ internal fun QuickCaptureSheet(
         keyboard?.show()
     }
 
-    BackHandler(enabled = !submitting) { onDismiss() }
+    // Always consume back while the sheet is up: during submit it is a no-op
+    // instead of letting the system navigate away and racing the Room insert.
+    BackHandler {
+        if (!submitting) onDismiss()
+    }
 
     // Rendered as an in-activity overlay instead of a separate Dialog window:
     // this way the Activity's edge-to-edge IME insets reach imePadding(), so
     // the action row stays above the keyboard instead of being covered by it.
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -192,13 +200,17 @@ internal fun QuickCaptureSheet(
                         color = colors.hairlineStrong,
                         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
                     )
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    // Union instead of navigationBarsPadding() + imePadding():
+                    // both insets include the navigation bar, so summing them
+                    // would leave a double gap above the keyboard.
+                    .windowInsetsPadding(
+                        WindowInsets.navigationBars.union(WindowInsets.ime),
+                    ),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -217,6 +229,15 @@ internal fun QuickCaptureSheet(
                         onClick = { submit() },
                     )
                 }
+                // Header (title + 收起/落星) stays pinned; only the body scrolls.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 14.dp),
+                ) {
                 InlineNote(
                     "只写一句即可，其余默认留空。落星后可在详情里继续编辑。",
                     modifier = Modifier.padding(top = 4.dp),
@@ -366,6 +387,7 @@ internal fun QuickCaptureSheet(
 
                 if (submitting) {
                     InlineNote("正在写入…", modifier = Modifier.padding(top = 12.dp))
+                }
                 }
         }
     }

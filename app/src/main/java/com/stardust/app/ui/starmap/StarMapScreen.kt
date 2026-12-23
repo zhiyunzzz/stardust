@@ -90,6 +90,8 @@ fun StarMapRoute(
     container: AppContainer,
     modifier: Modifier = Modifier,
     applyDimming: Boolean = true,
+    pendingLandingStarId: String? = null,
+    onPendingLandingConsumed: () -> Unit = {},
 ) {
     val stars: List<StarEntity> by container.starRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -141,6 +143,8 @@ fun StarMapRoute(
             clock = container.clock,
             draftStore = container.quickCaptureDraftStore,
             modifier = modifier,
+            pendingLandingStarId = pendingLandingStarId,
+            onPendingLandingConsumed = onPendingLandingConsumed,
         )
     }
 }
@@ -203,6 +207,8 @@ internal fun StarMapScreen(
     clock: AppClock,
     draftStore: QuickCaptureDraftStore,
     modifier: Modifier = Modifier,
+    pendingLandingStarId: String? = null,
+    onPendingLandingConsumed: () -> Unit = {},
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -345,6 +351,22 @@ internal fun StarMapScreen(
                 y = (canvasSize.height - navBarBottomPx - addButtonCenterBottomPx).coerceAtLeast(0f),
             )
         }
+    }
+
+    // S4 external entry landing: QuickCaptureActivity / ShareReceiver hand the
+    // new star id via MainActivity's intent. Wait until both the Room flow has
+    // the row and the canvas origin is measured, then play the same arc as an
+    // in-map save and clear the one-shot pending id.
+    LaunchedEffect(pendingLandingStarId, snapshot, landingOrigin) {
+        val starId = pendingLandingStarId ?: return@LaunchedEffect
+        if (landingOrigin == null || snapshot.byId[starId] == null) return@LaunchedEffect
+        onPendingLandingConsumed()
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        landingEffect = StarLandingEffect(
+            starId = starId,
+            startedAtNanos = motionTimeNanos.value,
+            kind = StarLandingKind.NEW_STAR,
+        )
     }
 
     val undoLabel = when {
