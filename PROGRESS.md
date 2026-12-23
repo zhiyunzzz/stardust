@@ -1,8 +1,8 @@
 # PROGRESS
 
-- **Current State**：`main`，HEAD `c9624d3`；S1a–S2b 已 Gate 2 PASS；**S3 已落盘、首轮 plan-reviewer 3 Blocker 已修、最终三命令 + release 守卫 + 真机 IME 复测通过；待同一 reviewer 复审 / 提交 / S3 Gate 2**。未进入 S4（无 `QuickCaptureActivity` / Shortcut / `TileService` / `ACTION_SEND`）。
-- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`。
-- **S3 Scope Landed（未提交）**：
+- **Current State**：`main`，HEAD `5bb610f`；S1a–S2b 已 Gate 2 PASS；**S3 已提交 `5bb610f`，plan-reviewer 复审 PASS（0 Blocker，5 条可带走 Minor），待用户 S3 Gate 2 验收**。未进入 S4（无 `QuickCaptureActivity` / Shortcut / `TileService` / `ACTION_SEND`）。
+- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`（待用户 Gate 2）。
+- **S3 Scope Landed（`5bb610f`，24 files / +2363 −71）**：
   - **L0「+」**：76dp 热区 / 70dp 玻璃（68–72 带内）、`+` 29dp / 1.9dp、3dp 垫圈；`+` 底 20dp、`FitAll` 56dp 盒底 30dp → 实测两者中心同在 y=2214；API31+ 24dp 局部模糊 + 135° 1.25dp 高光，API26–30 烟色 fallback；无均匀亮环/白高光/噪点。
   - **秒记**：`core/capture/QuickCaptureDraft.kt`（≤2000/非空校验、草稿状态机防双提交、`AppContainer.quickCaptureDraftStore` 单实例）；`QuickCaptureSheet.kt` 为 **Activity 内 overlay**（非 Dialog；`BackHandler`；`imePadding`+滚动生效）；头部固定「收起 / 落星」主按钮，**键盘弹起也可直接点**；正文+计数、分类芯片默认选中「未分类」（点其它切换，尾端 `+ 新建分类` 叠 1 层）、状态三选项常显（默认原星，可显式选）、挂载父星默认折叠、`落星中…` 禁改；`MainActivity` 移除 Toast；保存走 `StarRepository.create`（version=1、三时间戳同步、LANDED 才写 landed_at），成功重置草稿 + 触发落星动效、不再从前快照预选（避免选中 race）；`catch (CancellationException)` 复位后再抛；提交前校验父星/分类存在（分类失效则清回未分类并提示重试）。
   - **分类**：`core/category/CategoryRules.kt`（名称 1–20 字：仅非空+≤20；5 个低饱和预设；`#RRGGBB` 归一化；sortOrder）；`CategoryManagementScreen.kt`（独立子页：行显示「N 颗星 · 排序 S · #HEX」、新建/编辑名称+色板、删除确认弹窗）；设置分类行真实入口；删除复用 `CategoryRepository.deleteCategory` 事务（星 `category_id`→NULL + updated_at/version++、清 `focus_sessions.focus_category_id`、不删星）。
@@ -23,4 +23,5 @@
   - 减动效/省电分支（`isStarMapMotionEnabled=false`）未在真机切换验证，仅单测+代码路径；`screenrecord` 证正常态粒子可见。
   - 真机烟测中「整棵子树删除/减动效切换」未逐项复测；S2b 的拖星/命名保存已由用户在 S2b 验收。
   - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite 用；乐观锁 CAS 仍延后 S7。
-- **Next Exact Step**：`git add -A` 暂存 → 同一 `plan-reviewer` 只读复审 S3（重点 Blocker 是否关闭）→ PASS 后提交（建议 `feat(s3): add quick capture, categories, landing particles and debug seeding`）→ 停 **S3 Gate 2** 汇报，严禁自动进 S4。
+- **复审遗留（plan-reviewer PASS 的可带走 Minor，均不阻塞）**：① header（含落星）仍在 `verticalScroll` 内（360dp/默认字体键盘弹起可见；大字体/小屏滚动可能移出；后续可移出滚动区）；② `BackHandler(enabled = !submitting)` 提交中不拦截返回（极端情况返回会退出 Activity，写入仍会完成；可改为无条件消费）；③ `StarDebugSeedTest` 未补 debug 环残余 / 多非 debug 子星两防御用例；④ release DEX 无 5 条 debug UI 文案但类名仍存在（未混淆；AC「不含压测入口」成立）；⑤ `DESIGN_SYSTEM.md:181` API26–30「1px 对角高光边」措辞与 1.25dp 实现属 S2b 遗留。
+- **Next Exact Step**：等待用户 **S3 Gate 2** 验收；用户放行 S4 前不启动 `QuickCaptureActivity` / Shortcut / `TileService` / `ACTION_SEND`（严禁自动进 S4）。
