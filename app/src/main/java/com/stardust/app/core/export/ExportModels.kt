@@ -2,6 +2,7 @@ package com.stardust.app.core.export
 
 import androidx.compose.runtime.Immutable
 import com.stardust.app.data.local.entity.CategoryEntity
+import com.stardust.app.data.local.entity.FocusSessionEntity
 import com.stardust.app.data.local.entity.StarEntity
 
 /**
@@ -13,6 +14,7 @@ data class ExportRequest(
     val stars: List<StarEntity>,
     val categories: List<CategoryEntity>,
     val generatedAtMillis: Long,
+    val focusSessions: List<FocusSessionEntity> = emptyList(),
 )
 
 /** One rendered export in memory; writing/sharing it is the caller's job. */

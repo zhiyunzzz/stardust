@@ -1,24 +1,22 @@
 # PROGRESS
 
-- **Current State**：`main`；**S1a–S4 已通过 Gate 2 并提交（S4 `0d11e37`）**；**S5 已实现并提交（核心 `7adb006` + 本次 `style:` 统一提交）**；配色/可读性收尾完成，停在 **S5 Gate 2** 等最终验收，未进入 S6/S7。
-- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`（均 Gate 2 PASS）。
-- **S5 Scope（已提交，待 S5 Gate 2 最终验收）**：
-  - 纯逻辑/状态机：`focus/FocusDndPrefs.kt`（`FocusPrefsStore.edit(): Boolean`、append-only 快照、`FocusDndManager` 每次重检权限；`commit()` 先落盘 ownership→写 NONE，仅回读原值且快照清空成功才 `Restored`，否则保留快照 `Deferred`，冷启/ON_RESUME `reconcileResidual()`）、`focus/FocusAndroid.kt`（真实 DND gateway/窗口 flag/无 allowlist 的 `startLockTask` 守卫，仅在飞行模式系统页返回并确认开始后触发）、`focus/FocusAntiBurnIn.kt`（30s 调暗、120s 换挡 ±2–4dp、`motionEnabled=false` 冻结）、`focus/FocusSessionController.kt`（SETUP→PREFLIGHT→ACTIVE→METEOR/ENDING→SUMMARY、快照、`settlementMutex`+`NonCancellable` 幂等结算、`resumeEnding()`、按 sessionId 幂等写 `focus_sessions`、复活重算 elapsed 并校验分类存在）。
-  - 主题/色板：`ui/theme/Color.kt`、`Theme.kt`、`res/values/colors.xml` 切到 Linear 曜石炭黑（L0 `#07080B→#0B0D12`、Sheet `#101218`、`surfaceElevated #15171E`）；S5 壳层全相保持曜石，不再整页染红；夜视仅作用星图场景/星点光谱（`#050101` 底、`L∈[0.30,0.72]`→`#8C3F3A–#CB6F68`），保留锁定 token `#834B47/#B85E58/#120606/#A84440`、240ms 系统栏过渡、`tnum`、≥48dp 热区、含文字 Sheet/Dialog 零 `blur`。
-  - 小字对比度拆分：新增 `dangerText #CC625D`，仅用于危险文字/错误提示/状态小字/「未开启、未授权」/危险按钮前景；`dangerMuted #A84440` 保留 1px 无填充危险描边（删除图标 tint 仍用作非文字）。可读弱文字 `textMuted` 提至 `#788296`；禁用态沿用弱化。`NightVisionPalette.textMuted` 保留 `#834B47`。
-  - UI/文档：`ui/focus/FocusHost.kt`、`FocusScreens.kt`（暗红夜视行整行可点切换并显示已选徽标；预检/专注页仍有 ≥48dp 夜视开关；次要按钮 `#15171E` 无外框，只靠底色分层）、`ui/starmap/StarMapScreen.kt`（L0 与 Focus 共用曜石系统栏）、`StarMapCanvas.kt`（经纬刻度主 0.11 / 次 0.08，夜视只换星图色）、`QuickCaptureSheet.kt`/`CategoryManagementScreen.kt`/`StarMapOverlays.kt`（仅文字用 `dangerText`）、`FoundationPreview.kt`、`docs/DESIGN_SYSTEM.md`（新色板、token 分工与对比度实测）。
-  - 无新依赖；未改 `AGENTS.md`/Room schema/`app/schemas`/`gradle/libs.versions.toml`/wrapper/`.githooks`。
-- **Tests（新增/更新，纯 JVM）**：`focus/FocusDndPrefsTest.kt` 16（快照防覆盖/不宣告所有权/清空失败保快照/权限重检/残缺快照修复）、`FocusAntiBurnInTest.kt` 6（偏移边界/钳制/冻结/30s/120s）、`FocusSessionControllerTest.kt` 1（取消+并发 `resumeEnding` 只结算一次）；`NightVisionColorTest.kt` 9（含中间亮度线性）；`StardustPaletteTest.kt` 覆盖固定 hex/alpha、`dangerMuted` 与 `dangerText` 拆分、危险徽标 token，以及 `#CC625D`/`#788296` 在 `#07080B/#101218/#15171E` 上均 `>=4.5:1`。
-- **Verification（最新统一提交前，2026-12-23；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
-  - `./gradlew.bat --console=plain testDebugUnitTest` → **PASS**：BUILD SUCCESSFUL in 34s；**31 suites / 196 tests / 0 failures / 0 errors / 0 skipped**。
-  - `./gradlew.bat --console=plain assembleDebug` → **PASS**：BUILD SUCCESSFUL in 3s；APK **14,166,171 bytes**，sha256 `d7a061db57a821a4344d2ba8871a9f02c80dba9483b4ec2041667d0f7bd428c4`。
-  - `./gradlew.bat --console=plain lintDebug` → **PASS**：BUILD SUCCESSFUL in 47s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
-  - 真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13/API33/360dp）已验看上一版曜石/夜视色板与 S5 全流程并整体通过：`#15171E` 无外框次按钮边界可辨；经纬刻度 0.11/0.08 可读；Focus↔L0 240ms 系统栏过渡录屏 465 帧无闪白、无旧蓝残留；`#E8EAEE` 暗室观感由用户真机确认。S5 核心真机烟雾见下条；**最后 `#CC625D/#788296` 小字对比度拆分后按要求仅重跑三命令，未重新装包真机复验**。
-  - 真机 S5 烟雾：飞行模式未开时开始禁用；系统页开启并返回后可开始→确认屏幕固定→`mLockTaskModeState=PINNED/zen=2`，prefs 同次含原 `filter=1`、`applied_by_us=true`；`am force-stop` 后 `lock=NONE/zen=2` 快照保留，冷启恢复 ACTIVE+PINNED、夜视与快照；提前结束确认后 `lock=NONE/zen=0`，`focus_sessions` 落库 `completed=false/actual=0`，解锁回前台对账清快照、摘要文案正确；防烧屏 30s 降亮、120s 换挡微移 ±2–4dp、继续/结束正确；S4 `+` 新建与 `ACTION_SEND` 回归（含 2009 字符截到 2000）通过。测毕 `pm clear`：DB 0 stars/0 categories/0 focus_sessions、shared_prefs 0、DND 权限撤销、飞行模式/勿扰/旋转/亮度复原、`lock=NONE`、无 FATAL。
-  - 夜视交互实测：Focus 设置行整体可点，`uiautomator` 可点击 bounds `[60,1923][1020,2067]`（960×144px @3x = 48dp）；点击中心与上下边缘均可切换「选择↔已选」；进入预检后通过「准备专注/专注中」页的开启/关闭夜视按钮继续切换（高度 ≥48dp）。
-- **Review（plan-reviewer）**：S5 核心第 1 轮 BLOCKED 2 项（DND 快照先原子落盘 ownership 再写 filter；ENDING 结算不可取消且须串行幂等）→ 已修 → **第 2 轮复审 PASS（0 Blocker，只读）**；后续曜石色板、夜视徽标与小字对比度拆分按人类真机验收意见收尾，无状态机/契约改动。
-- **Known Issues / Constraints（带入 S5 Gate 2；不阻塞）**：
-  - 真机未跑/`MANUAL_PENDING`：API 34+ tile/快捷方式分支（API33 设备不可达）；25 分钟自然到点→流星→结算（未等满）；`ENDING` 期间强杀/Activity 重建（仅单测覆盖）；运行中撤销 DND 权限后再授权恢复、启动前已有非 ALL 勿扰过滤器的真机回归（单测覆盖）；减动效/省电冻结微移真机路径（单测覆盖逻辑）。`assembleRelease` **未运行**；S4 `QuickCaptureActivity` 导出权限风险等未触及 Minor 原样保留。
-  - S5 复审非阻塞 Minor：`sessionPrefs.clear()`/`toggleNightVision`/`registerStarCreated` 持久化返回值未处理；残缺快照清理失败返回 `NothingToRestore`；同会话 `AlreadyApplied` 未复核 filter；DB 异常只置 `recordSaved=false` 无重试；摘要数值未用 `tnum`、设置抽屉分类色点未做夜视映射、防烧屏微移尚未传入 `FocusScreens`。
-  - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite；不进入 S6（列表/搜索/巡天/回放/导入导出）或 S7（Ktor CIO LAN）。
-- **Next Exact Step**：等人类对 **S5 Gate 2** 最终验收；未获明确放行前不进入 S6/S7、不再扩功能。
+- **Current State**：`main`，基线 `a7be4e5`；**S1a–S5 已通过 Gate 2**；**S6 已实现、复审 Blocker 已修并实跑通过、第 2 轮只读复审 PASS，本轮提交后停在 S6 Gate 2 等验收**；未进入 S7。
+- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`；S5 `7adb006`+`a7be4e5`（均 Gate 2 PASS）。
+- **S6 范围（本轮未提交）**：
+  - 列表/搜索/筛选/星座树：`ui/list/StarExplorerPolicy.kt`、`StarExplorerScreen.kt`；空态、全部/未分类/分类筛选、原星/孵化/已落地/隐藏已落地、时间倒序/星座树、折叠/展开、重置筛选。
+  - 巡天与星轨回放：`StarExplorerScreen`「巡天抽一颗/再抽一颗/查看星图」接 `StarMapViewportPolicy.focusOn` 飞镜居中并打开详情；`ui/timelapse/StarReplayPolicy.kt`、`StarTimelapseScreen.kt`（12 秒基准、0.5×/1×/2×、暂停/播放/拖动、`tnum`、夜视复用星图色板、不受 30 天暗化影响）。
+  - 本地导入导出：`core/export/{ExportModels,StardustJson,StardustBackupCodec,StardustExportAdapters,ImportPlanner}.kt`、`data/repository/ImportRepository.kt`、`ui/export/ExportImportScreen.kt`；Settings 入口；SAF `CreateDocument`/`OpenDocument` 写 Markdown/JSON/离线 HTML；JSON 备份 `schemaVersion=1`（stars/categories/focusSessions 归档）；导入仅恢复星点与分类，事务内防环/ID 重映射/悬空父提根/缺失分类置未分类，冲突策略 `SKIP / OVERWRITE / REGENERATE_IDS` 先预览后确认；专注记录归档不参与导入；不引入网络/WebView/新依赖。
+  - 复用红线：仅 DAO 增加 `@Update` 与 `ExportModels.focusSessions` 默认字段、`AppContainer.importRepository`、`StarMapViewportPolicy.focusOn`；未改 Room schema/`app/schemas`/`AGENTS.md`/Gradle 版本/wrapper/`.githooks`。
+- **Tests（新增，纯 JVM）**：`core/export/StardustExportTest.kt` 9、`core/export/ImportPlannerTest.kt` 7、`data/ImportRepositoryTest.kt` 6、`ui/list/StarExplorerPolicyTest.kt` 6、`ui/timelapse/StarReplayPolicyTest.kt` 6、`ui/starmap/StarMapViewportTest.kt` 新增 `focusOn` 4 测。
+- **Verification（2026-12-23 最终一轮；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
+  - `./gradlew.bat --console=plain testDebugUnitTest` → **PASS**：BUILD SUCCESSFUL in 4s（UP-TO-DATE；修复后执行轮 14s）；**36 suites / 234 tests / 0 failures / 0 errors / 0 skipped**。
+  - `./gradlew.bat --console=plain assembleDebug` → **PASS**：BUILD SUCCESSFUL in 3s（UP-TO-DATE）；APK 14,446,791 bytes；`git diff --check` 通过。
+  - `./gradlew.bat --console=plain lintDebug` → **PASS**：BUILD SUCCESSFUL in 15s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
+  - 真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13/API33/360dp）`installDebug` 成功；50 星主烟雾：空态→灌注 50 星→三格式 SAF 导出（JSON 29,135B / MD 7,973B / HTML 15,554B）→导入预览 SKIP（新增 0、覆盖 0、跳过 50）→搜索 `026` 1/50→星座树折叠/展开→已落地 9/50→隐藏已落地 41/50→巡天 #004/#014 及查看星图→回放暂停/2×/拖动 36/50→恢复空库；更新包复验：列表首行点击后镜头居中所选星并弹详情，关闭详情后 Fit All 可见，详情/选中状态与空库导出页更新后的 JSON 说明核对；无 FATAL。
+  - 测毕恢复：真机 DB 0 stars / 0 categories / 0 focus_sessions、shared_prefs 空、下载导出物已删除；`airplane_mode_on=0`、`zen_mode=0`、旋转 `1/0`、`screen_brightness_mode=1`、`lock=NONE`。
+- **Review（plan-reviewer，只读）**：S6 第 1 轮 **BLOCKED（2 Blocker）** — ① `focusOn` 零调用/零测试，列表点星只弹详情不居中 → 已接 `onOpenStar` 飞镜并补 4 个 `focusOn` 测试，边界参数防护；② JSON 文案称「完整恢复」但导入不含专注记录 → 已改为「归档星点、分类与专注记录；导入仅恢复星点与分类，专注记录不参与导入」并同步 `docs/plans/2026-12-23-s6-explore-export.md`。修复后主 Agent 实跑三命令与真机复验，**第 2 轮只读复审 PASS（0 Blocker）**（审查者未自行复跑/操作设备）；复审遗留 Minor 见下。
+- **Known Issues / Constraints（带入 S6 Gate 2；不阻塞）**：
+  - 真机未跑/`MANUAL_PENDING`：API 34+ 平台分支（当前设备仅 Android 13，`NOT_RUN`）；导入 `OVERWRITE_EXISTING` / `REGENERATE_IDS` 仅单测覆盖，未真机逐项验看；旋转/进程重建后的 SAF 回调与筛选/折叠/巡天状态恢复仅单测/代码检查，未真机验证；`assembleRelease` 未运行。
+  - 复审遗留 Minor：`StarTimelapseScreen` 返回文案「返回星点列表」实际回 L0；导出页返回图标 desc「返回星图」实际回设置页；列表/导入页 UI 状态用 `remember` 旋转易失；Markdown 对 `#/^` target/行首列表符/id/colorHex 反引号转义不全；「隐藏已落地」与「已落地」可同时选致永空。均为非阻塞项。
+  - S5 迁移遗留：S4 `QuickCaptureActivity` 导出权限、sanitizer 2000 口径、landing `motionTimeNanos=0`、`assembleRelease`/map `+` 回归等原样保留（本轮未扩大范围）。
+- **Next Exact Step**：等人类对 **S6 Gate 2** 验收；验收前不进入 S7（Ktor CIO/LAN/PIN），也不顺手处理上列非阻塞 Minor。

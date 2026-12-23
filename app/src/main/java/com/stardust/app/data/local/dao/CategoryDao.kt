@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import com.stardust.app.data.local.entity.CategoryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -21,6 +22,10 @@ abstract class CategoryDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract suspend fun insert(category: CategoryEntity)
+
+    /** Full-row overwrite used only by the S6 import OVERWRITE policy. */
+    @Update
+    abstract suspend fun updateEntity(category: CategoryEntity): Int
 
     @Query(
         """

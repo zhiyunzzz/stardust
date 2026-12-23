@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import com.stardust.app.data.CycleDetectedException
 import com.stardust.app.data.StarNotFoundException
 import com.stardust.app.data.VersionConflictException
@@ -37,6 +38,10 @@ abstract class StarDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract suspend fun insert(star: StarEntity)
+
+    /** Full-row write used only by the two-phase S6 import transaction. */
+    @Update
+    abstract suspend fun update(star: StarEntity): Int
 
     @Query(
         """

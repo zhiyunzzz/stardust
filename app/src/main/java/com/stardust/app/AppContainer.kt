@@ -7,6 +7,7 @@ import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.FocusRepository
+import com.stardust.app.data.repository.ImportRepository
 import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.focus.AndroidInterruptionFilterGateway
 import com.stardust.app.focus.FocusDndManager
@@ -39,6 +40,11 @@ class AppContainer(
     val categoryRepository: CategoryRepository by lazy { CategoryRepository(database) }
 
     val focusRepository: FocusRepository by lazy { FocusRepository(database) }
+
+    /** Slice 6 JSON import planner + two-phase transaction boundary. */
+    val importRepository: ImportRepository by lazy {
+        ImportRepository(database, newId = { UUID.randomUUID().toString() })
+    }
 
     /**
      * Shared between the S3 bottom sheet and the Slice 4 QuickCaptureActivity

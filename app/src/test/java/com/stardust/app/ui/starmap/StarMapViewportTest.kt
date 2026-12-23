@@ -216,6 +216,92 @@ class StarMapViewportTest {
         assertEquals(Offset(20f, -10f), StarMapViewportPolicy.dragWorldDelta(Offset(20f, -10f), Float.NaN))
     }
 
+    @Test
+    fun focusOn_centresNodeAtMinimumFocusScale() {
+        val node = renderNode("target", posX = 100f, posY = 100f)
+        val current = StarMapViewport(offset = Offset(15f, -20f), scale = 0.8f)
+        val focused = StarMapViewportPolicy.focusOn(
+            node = node,
+            densityPx = 2f,
+            current = current,
+            contentBounds = hugeContent,
+            viewportRect = viewportRect,
+            keepVisiblePx = 48f,
+        )
+
+        assertClose(1.25f, focused.scale, 0f)
+        assertClose(290f, focused.offset.x)
+        assertClose(710f, focused.offset.y)
+        val screen = StarMapViewportPolicy.worldToScreen(StarRenderPoint(200f, 200f), focused)
+        assertClose(viewportRect.center.x, screen.x)
+        assertClose(viewportRect.center.y, screen.y)
+    }
+
+    @Test
+    fun focusOn_neverZoomsOutAnAlreadyCloserCamera() {
+        val node = renderNode("target", posX = 100f, posY = 100f)
+        val focused = StarMapViewportPolicy.focusOn(
+            node = node,
+            densityPx = 2f,
+            current = StarMapViewport(offset = Offset(10f, 20f), scale = 2.5f),
+            contentBounds = hugeContent,
+            viewportRect = viewportRect,
+            keepVisiblePx = 48f,
+            minimumFocusScale = 1.25f,
+        )
+
+        assertClose(2.5f, focused.scale, 0f)
+        assertClose(40f, focused.offset.x)
+        assertClose(460f, focused.offset.y)
+        val screen = StarMapViewportPolicy.worldToScreen(StarRenderPoint(200f, 200f), focused)
+        assertClose(viewportRect.center.x, screen.x)
+        assertClose(viewportRect.center.y, screen.y)
+    }
+
+    @Test
+    fun focusOn_appliesVisibilityClampToCentredOffset() {
+        // Deliberately feed bounds that do not contain the node so centring
+        // would push the guarded content edge outside the viewport.
+        val node = renderNode("target", posX = 500f, posY = 20f)
+        val content = Rect(0f, 0f, 40f, 40f)
+        val focused = StarMapViewportPolicy.focusOn(
+            node = node,
+            densityPx = 1f,
+            current = StarMapViewport(),
+            contentBounds = content,
+            viewportRect = viewportRect,
+            keepVisiblePx = 48f,
+        )
+
+        assertClose(1.25f, focused.scale, 0f)
+        // Centring would put x at -85, but the guard keeps the 40px content
+        // boundary at least 48px inside the left edge: 48 - 40 * 1.25 = -2.
+        assertClose(-2f, focused.offset.x)
+        assertClose(935f, focused.offset.y)
+    }
+
+    @Test
+    fun focusOn_invalidRectOrCoordinatesReturnsCurrentViewport() {
+        val node = renderNode("target", posX = 100f, posY = 100f)
+        val current = StarMapViewport(offset = Offset(12f, 34f), scale = 1.6f)
+        val invalidCalls = listOf(
+            StarMapViewportPolicy.focusOn(node, 2f, current, hugeContent, Rect.Zero, 48f),
+            StarMapViewportPolicy.focusOn(node, 2f, current, hugeContent, Rect(0f, 0f, Float.NaN, 1920f), 48f),
+            StarMapViewportPolicy.focusOn(node, 0f, current, hugeContent, viewportRect, 48f),
+            StarMapViewportPolicy.focusOn(node, Float.NaN, current, hugeContent, viewportRect, 48f),
+            StarMapViewportPolicy.focusOn(
+                renderNode("bad", posX = Float.NaN, posY = 1f),
+                2f,
+                current,
+                hugeContent,
+                viewportRect,
+                48f,
+            ),
+        )
+
+        invalidCalls.forEach { result -> assertEquals(current, result) }
+    }
+
     private fun renderNode(
         id: String,
         posX: Float,

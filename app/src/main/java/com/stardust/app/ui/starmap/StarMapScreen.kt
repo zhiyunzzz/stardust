@@ -53,8 +53,10 @@ import com.stardust.app.AppContainer
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
+import com.stardust.app.data.local.entity.FocusSessionEntity
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.repository.CategoryRepository
+import com.stardust.app.data.repository.ImportRepository
 import com.stardust.app.data.repository.StarDeleteUndo
 import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.focus.FocusPhase
@@ -65,10 +67,13 @@ import com.stardust.app.ui.components.StardustGlassAddButton
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.components.StardustTopBar
 import com.stardust.app.ui.components.stardustSkyBackground
+import com.stardust.app.ui.export.ExportImportScreen
 import com.stardust.app.ui.focus.FocusHost
 import com.stardust.app.ui.focus.StardustSystemBars
 import com.stardust.app.ui.icons.StardustIcons
+import com.stardust.app.ui.list.StarExplorerScreen
 import com.stardust.app.ui.settings.StardustSettingsScreen
+import com.stardust.app.ui.timelapse.StarTimelapseScreen
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
@@ -101,6 +106,8 @@ fun StarMapRoute(
     val stars: List<StarEntity> by container.starRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val categories: List<CategoryEntity> by container.categoryRepository.observeAll()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val focusSessions: List<FocusSessionEntity> by container.focusRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val focusState by container.focusController.state.collectAsStateWithLifecycle()
 
@@ -147,6 +154,8 @@ fun StarMapRoute(
             motionEnabled = motionEnabled,
             starRepository = container.starRepository,
             categoryRepository = container.categoryRepository,
+            focusSessions = focusSessions,
+            importRepository = container.importRepository,
             clock = container.clock,
             draftStore = container.quickCaptureDraftStore,
             modifier = modifier,
@@ -214,6 +223,8 @@ internal fun StarMapScreen(
     motionEnabled: Boolean,
     starRepository: StarRepository,
     categoryRepository: CategoryRepository,
+    focusSessions: List<FocusSessionEntity>,
+    importRepository: ImportRepository,
     clock: AppClock,
     draftStore: QuickCaptureDraftStore,
     modifier: Modifier = Modifier,
@@ -289,6 +300,9 @@ internal fun StarMapScreen(
     var namingStarId by remember { mutableStateOf<String?>(null) }
     var deleteStarId by remember { mutableStateOf<String?>(null) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var exportImportOpen by remember { mutableStateOf(false) }
+    var explorerOpen by remember { mutableStateOf(false) }
+    var timelapseOpen by remember { mutableStateOf(false) }
     var undoDelete by remember { mutableStateOf<StarDeleteUndo?>(null) }
     var undoPosition by remember { mutableStateOf<StarPositionUndo?>(null) }
     var undoPositionLabel by remember { mutableStateOf("已移动星点") }
@@ -337,7 +351,8 @@ internal fun StarMapScreen(
         if (landingEffect == effect) landingEffect = null
     }
     BackHandler(
-        enabled = !settingsOpen && outlineRootId == null && selectedId != null && detailStarId == null,
+        enabled = !settingsOpen && !exportImportOpen && !explorerOpen && !timelapseOpen &&
+            outlineRootId == null && selectedId != null && detailStarId == null,
     ) {
         selectedId = null
     }
@@ -397,10 +412,21 @@ internal fun StarMapScreen(
                 clock = clock,
                 onBack = { categoryManagementOpen = false },
             )
+        } else if (exportImportOpen) {
+            ExportImportScreen(
+                stars = stars,
+                categories = categories,
+                focusSessions = focusSessions,
+                importRepository = importRepository,
+                clock = clock,
+                onBack = { exportImportOpen = false },
+                modifier = Modifier.fillMaxSize(),
+            )
         } else if (settingsOpen) {
             StardustSettingsScreen(
                 onBack = { settingsOpen = false },
                 onOpenCategories = { categoryManagementOpen = true },
+                onOpenExportImport = { exportImportOpen = true },
                 debugSeedCount = stars.count { it.isDebugSeed },
                 debugBusy = debugBusy,
                 debugMessage = debugMessage,
@@ -465,6 +491,39 @@ internal fun StarMapScreen(
                     }
                 },
             )
+        } else if (explorerOpen) {
+            StarExplorerScreen(
+                stars = stars,
+                categories = categories,
+                onBack = { explorerOpen = false },
+                onOpenStar = { id ->
+                    snapshot.nodes.firstOrNull { it.id == id }?.let { node ->
+                        userViewport = StarMapViewportPolicy.focusOn(
+                            node = node,
+                            densityPx = density.density,
+                            current = viewport,
+                            contentBounds = contentBounds,
+                            viewportRect = viewportRect,
+                            keepVisiblePx = keepVisiblePx,
+                        )
+                    }
+                    explorerOpen = false
+                    selectedId = id
+                    detailStarId = id
+                },
+                onOpenTimelapse = {
+                    explorerOpen = false
+                    timelapseOpen = true
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (timelapseOpen) {
+            StarTimelapseScreen(
+                stars = stars,
+                categories = categories,
+                onBack = { timelapseOpen = false },
+                modifier = Modifier.fillMaxSize(),
+            )
         } else if (outlineRootId != null && outlineRoot != null) {
             StarOutlineScreen(
                 snapshot = snapshot,
@@ -483,6 +542,8 @@ internal fun StarMapScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 StardustTopBar(
                     totalCount = snapshot.totalCount,
+                    onViewSwitch = { explorerOpen = true },
+                    onSearch = { explorerOpen = true },
                     onFocus = onFocus,
                     onMore = { settingsOpen = true },
                 )

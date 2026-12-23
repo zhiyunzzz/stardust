@@ -109,6 +109,44 @@ object StarMapViewportPolicy {
     }
 
     /**
+     * S6 fly-to camera: centre [node] inside [viewportRect] and zoom to at least
+     * [minimumFocusScale] without zooming out an already closer camera. The
+     * offset still obeys [clampOffset] so content cannot be flung off-screen.
+     */
+    fun focusOn(
+        node: StarRenderNode,
+        densityPx: Float,
+        current: StarMapViewport,
+        contentBounds: Rect?,
+        viewportRect: Rect,
+        keepVisiblePx: Float,
+        minimumFocusScale: Float = 1.25f,
+    ): StarMapViewport {
+        if (!densityPx.isFinite() || densityPx <= 0f ||
+            !viewportRect.left.isFinite() || !viewportRect.top.isFinite() ||
+            !viewportRect.right.isFinite() || !viewportRect.bottom.isFinite() ||
+            viewportRect.width <= 0f || viewportRect.height <= 0f ||
+            !node.posX.isFinite() || !node.posY.isFinite()
+        ) {
+            return current
+        }
+        val safeBounds = contentBounds?.takeIf {
+            it.left.isFinite() && it.top.isFinite() && it.right.isFinite() && it.bottom.isFinite()
+        }
+        val targetScale = clampScale(maxOf(clampScale(current.scale), clampScale(minimumFocusScale)))
+        val worldX = node.posX * densityPx
+        val worldY = node.posY * densityPx
+        val centered = Offset(
+            x = viewportRect.center.x - worldX * targetScale,
+            y = viewportRect.center.y - worldY * targetScale,
+        )
+        return StarMapViewport(
+            offset = clampOffset(centered, targetScale, safeBounds, viewportRect, keepVisiblePx),
+            scale = targetScale,
+        )
+    }
+
+    /**
      * Clamp the offset so at least [keepVisiblePx] of the content bounding box
      * remains inside [viewportRect] on both axes. In the degenerate case where
      * the viewport is too small for the guard on an axis (`low > high`), the
@@ -123,7 +161,7 @@ object StarMapViewportPolicy {
     ): Offset {
         if (contentBounds == null) return offset
         val s = clampScale(scale)
-        val keep = keepVisiblePx.coerceAtLeast(0f)
+        val keep = if (keepVisiblePx.isFinite()) keepVisiblePx.coerceAtLeast(0f) else 0f
         val minX = viewportRect.left + keep - contentBounds.right * s
         val maxX = viewportRect.right - keep - contentBounds.left * s
         val minY = viewportRect.top + keep - contentBounds.bottom * s

@@ -47,7 +47,7 @@ import com.stardust.app.ui.theme.stardustHairline
  *  - 动效与手势：跟随系统减动效（S2b 生效）、长按拖星 + 4 秒撤销（S2b 生效）、手势灵敏度（S2b 计划）
  *  - 分类与删星偏好：分类管理与排序（S3 计划）、删除二次确认固定三选一（S2b 生效）、默认删星方式（不提供默认，必须每次选择）
  *  - Focus / 暗红夜视 / 防烧屏：暗红夜视（S5 计划）、DND 接管与自愈（S5 计划）、OLED 防烧屏微移（S5 计划）
- *  - 本地备份与导出：MD / JSON / 离线 HTML 导出（S6 计划）、JSON 导入冲突策略（S6 计划）
+ *  - 本地备份与导出：MD / JSON / 离线 HTML 导出（S6 生效）、JSON 导入冲突策略（S6 生效）
  *  - LAN 工作台与 PIN：启动工作台（S7 计划）、重置 PIN / 吊销会话（S7 计划）
  *  - 诊断与关于：版本信息（S2b 已显示）、诊断日志（S7 之后计划）
  *
@@ -59,6 +59,7 @@ fun StardustSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenCategories: () -> Unit = {},
+    onOpenExportImport: () -> Unit = {},
     debugSeedCount: Int = 0,
     debugBusy: Boolean = false,
     debugMessage: String? = null,
@@ -109,15 +110,21 @@ fun StardustSettingsScreen(
                 for (row in section.rows) {
                     val isCategoryManagerRow =
                         section.title == "分类与删星偏好" && row.title == "分类管理与排序"
+                    val isExportImportRow = section.title == "本地备份与导出" &&
+                        (row.title.startsWith("Markdown /") || row.title.startsWith("JSON 导入"))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .then(
-                                if (isCategoryManagerRow) {
-                                    Modifier.clickable(role = Role.Button, onClick = onOpenCategories)
-                                } else {
-                                    Modifier
+                                when {
+                                    isCategoryManagerRow -> {
+                                        Modifier.clickable(role = Role.Button, onClick = onOpenCategories)
+                                    }
+                                    isExportImportRow -> {
+                                        Modifier.clickable(role = Role.Button, onClick = onOpenExportImport)
+                                    }
+                                    else -> Modifier
                                 },
                             )
                             .padding(vertical = 10.dp),
@@ -130,7 +137,11 @@ fun StardustSettingsScreen(
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = if (isCategoryManagerRow) "已生效 · S3 · 进入" else row.state,
+                            text = when {
+                                isCategoryManagerRow -> "已生效 · S3 · 进入"
+                                isExportImportRow -> "已生效 · S6 · 进入"
+                                else -> row.state
+                            },
                             style = StardustType.numericMeta,
                             color = if (row.live) colors.textSecondary else colors.textMuted,
                         )
@@ -259,8 +270,8 @@ private val SETTINGS_SECTIONS = listOf(
     SettingsSection(
         "本地备份与导出",
         listOf(
-            SettingsRow("Markdown / JSON / 离线 HTML 导出", "计划 · S6"),
-            SettingsRow("JSON 导入预览与冲突策略", "计划 · S6"),
+            SettingsRow("Markdown / JSON / 离线 HTML 导出", "已生效 · S6", live = true),
+            SettingsRow("JSON 导入预览与冲突策略", "已生效 · S6", live = true),
         ),
     ),
     SettingsSection(
