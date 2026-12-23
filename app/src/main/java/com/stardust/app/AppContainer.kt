@@ -1,6 +1,7 @@
 package com.stardust.app
 
 import android.content.Context
+import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.FocusRepository
@@ -14,7 +15,11 @@ import com.stardust.app.data.repository.StarRepository
  * the same process-scoped instance. Later slices add prefs, clock and the focus
  * state holder here.
  */
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    /** Wall clock for repositories and the star-map dimming refresh. */
+    val clock: AppClock = AppClock.System,
+) {
     private val appContext: Context = context.applicationContext
 
     val database: StardustDatabase by lazy { StardustDatabase.create(appContext) }

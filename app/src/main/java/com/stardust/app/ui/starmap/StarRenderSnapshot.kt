@@ -22,6 +22,10 @@ data class StarRenderEdge(val parentId: String, val childId: String)
  * a dangling parent or the closing edge of a cycle is ignored and listed in
  * [StarRenderSnapshot.brokenLinkChildIds]. [constellationCentroid] is non-null
  * only for a named constellation anchor (n >= 3, non-blank name).
+ *
+ * [dimDueAtMillis] is the wall-clock instant at which a RAW leaf crosses the
+ * 30-day threshold; it is null for other nodes and when dimming is bypassed.
+ * The renderer only uses it to schedule its next snapshot refresh.
  */
 @Immutable
 data class StarRenderNode(
@@ -39,6 +43,7 @@ data class StarRenderNode(
     val posX: Float,
     val posY: Float,
     val isManualPos: Boolean,
+    val dimDueAtMillis: Long? = null,
 ) {
     /** Star-size tier from DESIGN_SYSTEM.md §6.1: Lv.0 / Lv.1 / Lv.2 / Lv.3. */
     val sizeLevel: Int
@@ -97,11 +102,14 @@ data class StarRenderSnapshot(
          *
          * @param nowMillis time base for [StarRenderNode.isDimmed]; callers refresh
          * the snapshot on foreground/resume/timer so the 30-day window stays honest.
+         * @param applyDimming pass false for time-lapse replay (S6), which must
+         * ignore the 30-day dimming entirely.
          */
         fun build(
             stars: List<StarEntity>,
             nowMillis: Long,
             dimAfterMillis: Long = DEFAULT_DIM_AFTER_MILLIS,
+            applyDimming: Boolean = true,
         ): StarRenderSnapshot {
             if (stars.isEmpty()) {
                 return StarRenderSnapshot(
@@ -220,6 +228,12 @@ data class StarRenderSnapshot(
                     null
                 }
                 val parentIndex = effectiveParent[index]
+                val rawLeaf = star.status == StarStatus.RAW && descendants == 0
+                val dimDue = if (applyDimming && rawLeaf) {
+                    star.lastInteractedAt + dimAfterMillis
+                } else {
+                    null
+                }
                 nodes.add(
                     StarRenderNode(
                         id = star.id,
@@ -232,12 +246,11 @@ data class StarRenderSnapshot(
                         depth = depth[index],
                         descendantCount = descendants,
                         coreRadiusDp = coreRadiusDpFor(descendants),
-                        isDimmed = star.status == StarStatus.RAW &&
-                            descendants == 0 &&
-                            nowMillis - star.lastInteractedAt > dimAfterMillis,
+                        isDimmed = dimDue != null && nowMillis > dimDue,
                         posX = star.posX.toFloat(),
                         posY = star.posY.toFloat(),
                         isManualPos = star.isManualPos,
+                        dimDueAtMillis = dimDue,
                     ),
                 )
             }
