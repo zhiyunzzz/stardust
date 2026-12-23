@@ -8,6 +8,14 @@
     <!-- S5: lets Stardust capture and restore the DND filter during a focus session. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- S7: embedded LAN workbench server (ForegroundService dataSync, Android 13/14+). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:name=".StardustApp"
         android:allowBackup="false"
@@ -72,6 +80,12 @@
         <receiver
             android:name=".entry.ShortcutPinReceiver"
             android:exported="false" />
+
+        <!-- S7 embedded LAN workbench HTTP/SSE server. -->
+        <service
+            android:name=".lan.LanServerService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
 </manifest>

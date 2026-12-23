@@ -6,4 +6,10 @@
     <string name="shortcut_quick_capture_disabled">落星快捷方式不可用</string>
     <string name="tile_label">落星</string>
     <string name="tile_content_description">打开星屑秒记浮层</string>
+    <string name="lan_notification_channel_name">局域网工作台服务</string>
+    <string name="lan_notification_channel_description">星屑局域网工作台运行时的常驻控制通知</string>
+    <string name="lan_notification_title_running">局域网工作台运行中</string>
+    <string name="lan_notification_title_starting">正在启动局域网工作台</string>
+    <string name="lan_notification_action_stop">停止</string>
+    <string name="lan_notification_action_reset_pin">重置 PIN</string>
 </resources>

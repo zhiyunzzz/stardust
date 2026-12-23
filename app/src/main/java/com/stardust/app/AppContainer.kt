@@ -16,6 +16,7 @@ import com.stardust.app.focus.FocusSessionController
 import com.stardust.app.focus.FocusSessionPrefs
 import com.stardust.app.focus.focusPrefsStore
 import com.stardust.app.focus.isAirplaneModeOn
+import com.stardust.app.lan.LanServerController
 import java.util.UUID
 
 /**
@@ -73,6 +74,16 @@ class AppContainer(
             loadCategory = categoryRepository::getById,
             loadFocusRecord = focusRepository::getById,
             insertFocusRecord = focusRepository::insert,
+        )
+    }
+
+    /** Slice 7 embedded LAN workbench controller owned by [com.stardust.app.lan.LanServerService]. */
+    val lanServerController: LanServerController by lazy {
+        LanServerController(
+            database = database,
+            starRepository = starRepository,
+            categoryRepository = categoryRepository,
+            clock = clock,
         )
     }
 }
