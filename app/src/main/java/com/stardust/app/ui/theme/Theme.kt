@@ -30,8 +30,9 @@ object StardustTheme {
  * every Material colour role is mapped onto our own palette, and screens use
  * [StardustTheme.colors] / [StardustType] directly for precise control.
  *
- * @param nightVision use the dark-red night-vision palette (only for L3 deep
- *   reading / focus views, never as the app's default L0 look).
+ * @param nightVision preview-only full-page dark-red palette. Production S5
+ *   keeps this obsidian theme and applies night vision to star spectra and the
+ *   compact status badge only.
  */
 @Composable
 fun StardustTheme(
@@ -114,7 +115,7 @@ internal fun StardustPalette.toColorScheme(): ColorScheme = darkColorScheme(
     surfaceTint = Color.Transparent,
     inverseSurface = textPrimary,
     inverseOnSurface = backgroundMid,
-    error = dangerMuted,
+    error = dangerText,
     onError = onAccent,
     errorContainer = dangerSurface,
     onErrorContainer = textPrimary,

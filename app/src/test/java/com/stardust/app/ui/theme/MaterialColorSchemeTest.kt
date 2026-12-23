@@ -38,6 +38,7 @@ class MaterialColorSchemeTest {
             val scheme = palette.toColorScheme()
             val roles = scheme.allRoles()
             assertEquals("$label must expose all 48 Material roles", 48, roles.size)
+            assertEquals("$label.error must use the text-grade danger token", palette.dangerText, scheme.error)
             val allowed = palette.allTokenColors() + Color.Transparent
 
             for ((role, color) in roles) {
@@ -129,7 +130,7 @@ class MaterialColorSchemeTest {
         backgroundTop, backgroundMid, backgroundBottom, nebulaCool, nebulaWarm,
         surfaceSheet, surfaceElevated, scrim, hairline, hairlineStrong,
         textPrimary, textSecondary, textMuted, tickMuted, accentPrimary,
-        onAccent, dangerMuted, dangerSurface,
+        onAccent, dangerMuted, dangerText, dangerSurface,
     )
 
     private fun ColorScheme.allRoles(): List<Pair<String, Color>> = listOf(

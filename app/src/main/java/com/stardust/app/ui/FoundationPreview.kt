@@ -28,8 +28,9 @@ import com.stardust.app.ui.theme.stardustHairline
  * Since S2a the production entry point is the star map; this preview remains
  * as a visual reference and design-system smoke screen.
  *
- * Pass [nightVision] = true for the dark-red L3 palette. Night vision is a
- * preview-only toggle here; it must never become a default L0 page control.
+ * Pass [nightVision] = true only to preview the legacy full-page dark-red
+ * palette contract. Production S5 keeps this obsidian theme and applies night
+ * vision to the star spectrum and compact badges.
  */
 @Composable
 fun FoundationPreview(
@@ -78,7 +79,7 @@ private fun StardustFoundationScreen(modifier: Modifier = Modifier) {
 @Preview(
     name = "Foundation - Deep Space",
     showBackground = true,
-    backgroundColor = 0xFF070A10,
+    backgroundColor = 0xFF07080B,
     widthDp = 360,
     heightDp = 760,
 )
@@ -90,7 +91,7 @@ private fun FoundationDeepSpacePreview() {
 @Preview(
     name = "Foundation - Night Vision",
     showBackground = true,
-    backgroundColor = 0xFF0A0404,
+    backgroundColor = 0xFF050101,
     widthDp = 360,
     heightDp = 760,
 )

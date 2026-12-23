@@ -137,14 +137,8 @@ fun StarMapRoute(
         }
     }
 
-    val nightVision = when (focusState.phase) {
-        FocusPhase.IDLE -> false
-        FocusPhase.SETUP, FocusPhase.PREFLIGHT, FocusPhase.SUMMARY -> focusState.draft.nightVision
-        FocusPhase.ACTIVE, FocusPhase.ESCAPE_CONFIRM, FocusPhase.METEOR, FocusPhase.ENDING ->
-            focusState.active?.nightVision ?: focusState.draft.nightVision
-    }
-    StardustTheme(nightVision = nightVision) {
-        StardustSystemBars(nightVision = nightVision)
+    StardustTheme {
+        StardustSystemBars()
         StarMapScreen(
             snapshot = snapshot,
             stars = stars,

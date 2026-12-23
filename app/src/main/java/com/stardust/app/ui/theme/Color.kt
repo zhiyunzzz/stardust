@@ -30,45 +30,51 @@ data class StardustPalette(
     val accentPrimary: Color,
     val onAccent: Color,
     val dangerMuted: Color,
+    val dangerText: Color,
     val dangerSurface: Color,
 )
 
 /** Default Deep Space palette. */
 val DeepSpacePalette = StardustPalette(
     isNightVision = false,
-    backgroundTop = Color(0xFF070A10),
-    backgroundMid = Color(0xFF0B101B),
-    backgroundBottom = Color(0xFF101725),
-    nebulaCool = Color(0x097492B8), // rgba(116,146,184,0.035)
-    nebulaWarm = Color(0x06B08E72), // rgba(176,142,114,0.025)
-    surfaceSheet = Color(0xEB111622), // rgba(17,22,34,0.92)
-    surfaceElevated = Color(0xF0181F2E), // rgba(24,31,46,0.94)
-    scrim = Color(0x8F05080E), // rgba(5,8,14,0.56)
-    hairline = Color(0x1ADFE5EE), // rgba(223,229,238,0.10)
-    hairlineStrong = Color(0x38DFE5EE), // rgba(223,229,238,0.22)
-    textPrimary = Color(0xFFDFE5EE),
-    textSecondary = Color(0xFF758196),
-    textMuted = Color(0xFF68748B),
+    backgroundTop = Color(0xFF07080B),
+    backgroundMid = Color(0xFF090A0E),
+    backgroundBottom = Color(0xFF0B0D12),
+    nebulaCool = Color(0x00000000), // Nebula washes off: flat obsidian, no blue haze
+    nebulaWarm = Color(0x00000000),
+    surfaceSheet = Color(0xFF101218),
+    surfaceElevated = Color(0xFF15171E),
+    scrim = Color(0x8F050609), // rgba(5,6,9,0.56)
+    hairline = Color(0x0DFFFFFF), // rgba(255,255,255,0.05)
+    hairlineStrong = Color(0x1AFFFFFF), // rgba(255,255,255,0.10)
+    textPrimary = Color(0xFFE8EAEE),
+    textSecondary = Color(0xFF8B92A0),
+    textMuted = Color(0xFF788296),
     tickMuted = Color(0xFF4D5769),
-    accentPrimary = Color(0xFFDFE5EE),
-    onAccent = Color(0xFF0B101B),
-    dangerMuted = Color(0xFFB86A6A),
-    dangerSurface = Color(0x1FB86A6A), // rgba(184,106,106,0.12)
+    accentPrimary = Color(0xFFE8EAEE),
+    onAccent = Color(0xFF0B0D12),
+    dangerMuted = Color(0xFFA84440),
+    dangerText = Color(0xFFCC625D),
+    dangerSurface = Color(0x1FA84440), // rgba(168,68,64,0.12)
 )
 
-/** Dark-red night-vision palette. Never use bone-white fills here. */
+/**
+ * Night-vision semantic palette. Production S5 keeps the obsidian theme and
+ * uses only the night-vision star spectrum and compact badge tokens; the
+ * full-page fields remain for foundation previews and Material-role tests.
+ */
 val NightVisionPalette = StardustPalette(
     isNightVision = true,
-    backgroundTop = Color(0xFF0A0404),
-    backgroundMid = Color(0xFF0E0505),
-    backgroundBottom = Color(0xFF120606),
-    nebulaCool = Color(0x09CD7670), // rgba(205,118,112,0.035)
-    nebulaWarm = Color(0x06CD7670), // rgba(205,118,112,0.025)
-    surfaceSheet = Color(0xF0160909), // rgba(22,9,9,0.94)
-    surfaceElevated = Color(0xF2220E0E), // rgba(34,14,14,0.95)
-    scrim = Color(0x8F050303), // rgba(5,3,3,0.56)
-    hairline = Color(0x24CD7670), // rgba(205,118,112,0.14)
-    hairlineStrong = Color(0x47CD7670), // rgba(205,118,112,0.28)
+    backgroundTop = Color(0xFF050101),
+    backgroundMid = Color(0xFF050101),
+    backgroundBottom = Color(0xFF050101),
+    nebulaCool = Color(0x00000000), // Flat near-black red: no brown gradient or hazy wash
+    nebulaWarm = Color(0x00000000),
+    surfaceSheet = Color(0xFF0F0404),
+    surfaceElevated = Color(0xFF180606),
+    scrim = Color(0x8F040101), // rgba(4,1,1,0.56)
+    hairline = Color(0x402A0C0C), // rgba(42,12,12,0.25)
+    hairlineStrong = Color(0x732A0C0C), // rgba(42,12,12,0.45)
     textPrimary = Color(0xFFC77A74),
     textSecondary = Color(0xFF9A5A55),
     textMuted = Color(0xFF834B47),
@@ -76,6 +82,7 @@ val NightVisionPalette = StardustPalette(
     accentPrimary = Color(0xFFB85E58),
     onAccent = Color(0xFF120606),
     dangerMuted = Color(0xFFA84440),
+    dangerText = Color(0xFFCC625D),
     dangerSurface = Color(0x1FA84440), // rgba(168,68,64,0.12)
 )
 

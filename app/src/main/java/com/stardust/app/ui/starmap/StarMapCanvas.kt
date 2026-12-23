@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarStatus
+import com.stardust.app.ui.theme.NightVisionPalette
 import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
@@ -59,14 +60,16 @@ internal fun StarMapCanvas(
     dragWorld: Offset? = null,
     landingEffect: StarLandingEffect? = null,
     landingOrigin: Offset? = null,
+    nightVisionStars: Boolean = false,
 ) {
     val colors = StardustTheme.colors
+    val scenePalette = if (nightVisionStars) NightVisionPalette else colors
     val density = LocalDensity.current
     val densityPx = density.density
     val textMeasurer = rememberTextMeasurer(cacheSize = 48)
 
-    val scene = remember(snapshot, categories, colors, densityPx) {
-        buildStarMapScene(snapshot = snapshot, categories = categories, palette = colors, densityPx = densityPx)
+    val scene = remember(snapshot, categories, scenePalette, densityPx) {
+        buildStarMapScene(snapshot = snapshot, categories = categories, palette = scenePalette, densityPx = densityPx)
     }
     val dust = remember { StarMapBackdrop.generateStarDust() }
     val labelStyle: TextStyle = remember(colors) {
@@ -381,7 +384,7 @@ private fun DrawScope.drawTickRulers(
         if (x < 0f || x > size.width) continue
         val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
         drawLine(
-            color = tickMuted.copy(alpha = if (tick.major) 0.16f else 0.08f),
+            color = tickMuted.copy(alpha = if (tick.major) 0.11f else 0.08f),
             start = Offset(x, 0f),
             end = Offset(x, length),
             strokeWidth = hairlinePx,
@@ -400,7 +403,7 @@ private fun DrawScope.drawTickRulers(
         if (y < 0f || y > size.height) continue
         val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
         drawLine(
-            color = tickMuted.copy(alpha = if (tick.major) 0.16f else 0.08f),
+            color = tickMuted.copy(alpha = if (tick.major) 0.11f else 0.08f),
             start = Offset(0f, y),
             end = Offset(length, y),
             strokeWidth = hairlinePx,

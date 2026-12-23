@@ -60,7 +60,7 @@ import com.stardust.app.focus.stopFocusLockTaskIfNeeded
 import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.StarRenderSnapshot
 import com.stardust.app.ui.theme.DeepSpacePalette
-import com.stardust.app.ui.theme.NightVisionPalette
+import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
@@ -409,13 +409,14 @@ private fun FocusEscapeConfirmOverlay(
 }
 
 /**
- * Keeps system bars in step with the night-vision switch. API 35+ ignores
- * explicit bar colours under edge-to-edge, where the transparent bars already
- * reveal the synchronized themed background; API 26–34 animates the bar tint.
+ * Keeps system bars synchronized with the active palette. S5 stays on
+ * [DeepSpacePalette] across every focus phase; the 240ms tint transition is
+ * preserved so bar colours remain synchronized with the page background.
+ * API 35+ ignores explicit bar colours under edge-to-edge, where transparent
+ * bars already reveal the themed background.
  */
 @Composable
-internal fun StardustSystemBars(nightVision: Boolean) {
-    val palette = if (nightVision) NightVisionPalette else DeepSpacePalette
+internal fun StardustSystemBars(palette: StardustPalette = DeepSpacePalette) {
     val top by animateColorAsState(
         targetValue = palette.backgroundTop,
         animationSpec = tween(durationMillis = 240),

@@ -194,7 +194,7 @@ internal fun QuickCaptureSheet(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .background(colors.surfaceElevated)
+                    .background(colors.surfaceSheet)
                     .border(
                         width = stardustHairline(),
                         color = colors.hairlineStrong,
@@ -284,13 +284,13 @@ internal fun QuickCaptureSheet(
                         Text(
                             text = QuickCaptureRules.errorMessage(error!!),
                             style = StardustType.numericMeta,
-                            color = colors.dangerMuted,
+                            color = colors.dangerText,
                         )
                     } else if (submitError != null) {
                         Text(
                             text = submitError!!,
                             style = StardustType.numericMeta,
-                            color = colors.dangerMuted,
+                            color = colors.dangerText,
                         )
                     }
                     Spacer(Modifier.weight(1f))

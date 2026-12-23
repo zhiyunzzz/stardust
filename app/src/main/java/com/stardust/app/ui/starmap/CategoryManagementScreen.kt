@@ -426,7 +426,7 @@ internal fun CategoryEditorDialog(
                             Text(
                                 text = error!!,
                                 style = StardustType.numericMeta,
-                                color = colors.dangerMuted,
+                                color = colors.dangerText,
                             )
                         }
                         Spacer(Modifier.weight(1f))

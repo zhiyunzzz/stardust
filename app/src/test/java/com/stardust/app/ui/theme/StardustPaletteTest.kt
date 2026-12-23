@@ -16,39 +16,40 @@ class StardustPaletteTest {
     @Test
     fun deepSpace_matchesTheDesignTokens() {
         assertFalse(DeepSpacePalette.isNightVision)
-        assertArgbHex(0xFF070A10L, DeepSpacePalette.backgroundTop)
-        assertArgbHex(0xFF0B101BL, DeepSpacePalette.backgroundMid)
-        assertArgbHex(0xFF101725L, DeepSpacePalette.backgroundBottom)
-        assertArgbHex(0x097492B8L, DeepSpacePalette.nebulaCool)
-        assertArgbHex(0x06B08E72L, DeepSpacePalette.nebulaWarm)
-        assertArgbHex(0xEB111622L, DeepSpacePalette.surfaceSheet)
-        assertArgbHex(0xF0181F2EL, DeepSpacePalette.surfaceElevated)
-        assertArgbHex(0x8F05080EL, DeepSpacePalette.scrim)
-        assertArgbHex(0x1ADFE5EEL, DeepSpacePalette.hairline)
-        assertArgbHex(0x38DFE5EEL, DeepSpacePalette.hairlineStrong)
-        assertArgbHex(0xFFDFE5EEL, DeepSpacePalette.textPrimary)
-        assertArgbHex(0xFF758196L, DeepSpacePalette.textSecondary)
-        assertArgbHex(0xFF68748BL, DeepSpacePalette.textMuted)
+        assertArgbHex(0xFF07080BL, DeepSpacePalette.backgroundTop)
+        assertArgbHex(0xFF090A0EL, DeepSpacePalette.backgroundMid)
+        assertArgbHex(0xFF0B0D12L, DeepSpacePalette.backgroundBottom)
+        assertArgbHex(0x00000000L, DeepSpacePalette.nebulaCool)
+        assertArgbHex(0x00000000L, DeepSpacePalette.nebulaWarm)
+        assertArgbHex(0xFF101218L, DeepSpacePalette.surfaceSheet)
+        assertArgbHex(0xFF15171EL, DeepSpacePalette.surfaceElevated)
+        assertArgbHex(0x8F050609L, DeepSpacePalette.scrim)
+        assertArgbHex(0x0DFFFFFFL, DeepSpacePalette.hairline)
+        assertArgbHex(0x1AFFFFFFL, DeepSpacePalette.hairlineStrong)
+        assertArgbHex(0xFFE8EAEEL, DeepSpacePalette.textPrimary)
+        assertArgbHex(0xFF8B92A0L, DeepSpacePalette.textSecondary)
+        assertArgbHex(0xFF788296L, DeepSpacePalette.textMuted)
         assertArgbHex(0xFF4D5769L, DeepSpacePalette.tickMuted)
-        assertArgbHex(0xFFDFE5EEL, DeepSpacePalette.accentPrimary)
-        assertArgbHex(0xFF0B101BL, DeepSpacePalette.onAccent)
-        assertArgbHex(0xFFB86A6AL, DeepSpacePalette.dangerMuted)
-        assertArgbHex(0x1FB86A6AL, DeepSpacePalette.dangerSurface)
+        assertArgbHex(0xFFE8EAEEL, DeepSpacePalette.accentPrimary)
+        assertArgbHex(0xFF0B0D12L, DeepSpacePalette.onAccent)
+        assertArgbHex(0xFFA84440L, DeepSpacePalette.dangerMuted)
+        assertArgbHex(0xFFCC625DL, DeepSpacePalette.dangerText)
+        assertArgbHex(0x1FA84440L, DeepSpacePalette.dangerSurface)
     }
 
     @Test
     fun nightVision_matchesTheDesignTokens() {
         assertTrue(NightVisionPalette.isNightVision)
-        assertArgbHex(0xFF0A0404L, NightVisionPalette.backgroundTop)
-        assertArgbHex(0xFF0E0505L, NightVisionPalette.backgroundMid)
-        assertArgbHex(0xFF120606L, NightVisionPalette.backgroundBottom)
-        assertArgbHex(0x09CD7670L, NightVisionPalette.nebulaCool)
-        assertArgbHex(0x06CD7670L, NightVisionPalette.nebulaWarm)
-        assertArgbHex(0xF0160909L, NightVisionPalette.surfaceSheet)
-        assertArgbHex(0xF2220E0EL, NightVisionPalette.surfaceElevated)
-        assertArgbHex(0x8F050303L, NightVisionPalette.scrim)
-        assertArgbHex(0x24CD7670L, NightVisionPalette.hairline)
-        assertArgbHex(0x47CD7670L, NightVisionPalette.hairlineStrong)
+        assertArgbHex(0xFF050101L, NightVisionPalette.backgroundTop)
+        assertArgbHex(0xFF050101L, NightVisionPalette.backgroundMid)
+        assertArgbHex(0xFF050101L, NightVisionPalette.backgroundBottom)
+        assertArgbHex(0x00000000L, NightVisionPalette.nebulaCool)
+        assertArgbHex(0x00000000L, NightVisionPalette.nebulaWarm)
+        assertArgbHex(0xFF0F0404L, NightVisionPalette.surfaceSheet)
+        assertArgbHex(0xFF180606L, NightVisionPalette.surfaceElevated)
+        assertArgbHex(0x8F040101L, NightVisionPalette.scrim)
+        assertArgbHex(0x402A0C0CL, NightVisionPalette.hairline)
+        assertArgbHex(0x732A0C0CL, NightVisionPalette.hairlineStrong)
         assertArgbHex(0xFFC77A74L, NightVisionPalette.textPrimary)
         assertArgbHex(0xFF9A5A55L, NightVisionPalette.textSecondary)
         assertArgbHex(0xFF834B47L, NightVisionPalette.textMuted)
@@ -56,6 +57,7 @@ class StardustPaletteTest {
         assertArgbHex(0xFFB85E58L, NightVisionPalette.accentPrimary)
         assertArgbHex(0xFF120606L, NightVisionPalette.onAccent)
         assertArgbHex(0xFFA84440L, NightVisionPalette.dangerMuted)
+        assertArgbHex(0xFFCC625DL, NightVisionPalette.dangerText)
         assertArgbHex(0x1FA84440L, NightVisionPalette.dangerSurface)
     }
 
@@ -84,7 +86,41 @@ class StardustPaletteTest {
         assertTrue(contrastRatio(DeepSpacePalette.textPrimary, DeepSpacePalette.backgroundMid) >= 12.0)
         assertTrue(contrastRatio(DeepSpacePalette.textPrimary, DeepSpacePalette.backgroundTop) >= 12.0)
         assertTrue(contrastRatio(DeepSpacePalette.textSecondary, DeepSpacePalette.backgroundMid) >= 4.5)
+        assertTrue(contrastRatio(DeepSpacePalette.textSecondary, DeepSpacePalette.surfaceSheet) >= 4.5)
         assertTrue(contrastRatio(DeepSpacePalette.accentPrimary, DeepSpacePalette.onAccent) >= 12.0)
+    }
+
+    @Test
+    fun s5DangerAndNightVisionBadgeTokensStayPinned() {
+        assertArgbHex(0xFFA84440L, DeepSpacePalette.dangerMuted)
+        assertArgbHex(0xFFA84440L, NightVisionPalette.dangerMuted)
+        assertArgbHex(0xFFCC625DL, DeepSpacePalette.dangerText)
+        assertArgbHex(0xFFCC625DL, NightVisionPalette.dangerText)
+        assertNotEquals(DeepSpacePalette.dangerMuted, DeepSpacePalette.dangerText)
+        assertArgbHex(0xFFB85E58L, NightVisionPalette.accentPrimary)
+        assertArgbHex(0xFF120606L, NightVisionPalette.onAccent)
+        assertTrue(
+            contrastRatio(NightVisionPalette.accentPrimary, NightVisionPalette.onAccent) >= 4.5,
+        )
+    }
+
+    @Test
+    fun readableSmallTextTokens_meetWcagAa_onObsidianSurfaces() {
+        val surfaces = listOf(
+            "backgroundTop" to DeepSpacePalette.backgroundTop,
+            "surfaceSheet" to DeepSpacePalette.surfaceSheet,
+            "surfaceElevated" to DeepSpacePalette.surfaceElevated,
+        )
+        for ((surface, background) in surfaces) {
+            assertTrue(
+                "dangerText on $surface should meet WCAG AA",
+                contrastRatio(DeepSpacePalette.dangerText, background) >= 4.5,
+            )
+            assertTrue(
+                "textMuted on $surface should meet WCAG AA",
+                contrastRatio(DeepSpacePalette.textMuted, background) >= 4.5,
+            )
+        }
     }
 
     @Test
@@ -96,16 +132,18 @@ class StardustPaletteTest {
 
     @Test
     fun translucentLayers_keepDesignAlpha() {
-        assertEquals(0.92f, DeepSpacePalette.surfaceSheet.alpha, 0.005f)
-        assertEquals(0.94f, DeepSpacePalette.surfaceElevated.alpha, 0.005f)
+        assertEquals(1.0f, DeepSpacePalette.surfaceSheet.alpha, 0.005f)
+        assertEquals(1.0f, DeepSpacePalette.surfaceElevated.alpha, 0.005f)
         assertEquals(0.56f, DeepSpacePalette.scrim.alpha, 0.005f)
-        assertEquals(0.035f, DeepSpacePalette.nebulaCool.alpha, 0.001f)
-        assertEquals(0.025f, DeepSpacePalette.nebulaWarm.alpha, 0.002f)
-        assertEquals(0.94f, NightVisionPalette.surfaceSheet.alpha, 0.005f)
-        assertEquals(0.95f, NightVisionPalette.surfaceElevated.alpha, 0.005f)
+        assertEquals(0.0f, DeepSpacePalette.nebulaCool.alpha, 0.001f)
+        assertEquals(0.0f, DeepSpacePalette.nebulaWarm.alpha, 0.001f)
+        assertEquals(0.051f, DeepSpacePalette.hairline.alpha, 0.002f)
+        assertEquals(0.102f, DeepSpacePalette.hairlineStrong.alpha, 0.002f)
+        assertEquals(1.0f, NightVisionPalette.surfaceSheet.alpha, 0.005f)
+        assertEquals(1.0f, NightVisionPalette.surfaceElevated.alpha, 0.005f)
         assertEquals(0.56f, NightVisionPalette.scrim.alpha, 0.005f)
-        assertEquals(0.14f, NightVisionPalette.hairline.alpha, 0.002f)
-        assertEquals(0.28f, NightVisionPalette.hairlineStrong.alpha, 0.002f)
+        assertEquals(0.251f, NightVisionPalette.hairline.alpha, 0.002f)
+        assertEquals(0.451f, NightVisionPalette.hairlineStrong.alpha, 0.002f)
     }
 
     @Test

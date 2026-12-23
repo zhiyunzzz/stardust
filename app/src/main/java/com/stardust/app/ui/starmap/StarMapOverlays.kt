@@ -91,14 +91,14 @@ internal fun ActionButton(
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
-    val ink = if (danger) colors.dangerMuted else colors.textPrimary
+    val ink = if (danger) colors.dangerText else colors.textPrimary
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .border(
                 width = stardustHairline(),
-                color = if (danger) colors.dangerMuted.copy(alpha = 0.72f) else colors.hairlineStrong,
+                color = if (danger) colors.dangerMuted else colors.hairlineStrong,
                 shape = RoundedCornerShape(8.dp),
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -168,7 +168,7 @@ internal fun InlineNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = StardustType.numericMeta,
-        color = StardustTheme.colors.textMuted,
+        color = StardustTheme.colors.textSecondary,
         modifier = modifier,
     )
 }
@@ -212,7 +212,7 @@ internal fun StarDetailDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                .background(colors.surfaceElevated)
+                .background(colors.surfaceSheet)
                 .border(stardustHairline(), colors.hairlineStrong, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
@@ -378,7 +378,7 @@ internal fun StarDetailDialog(
                 Text(
                     text = parentError!!,
                     style = StardustType.numericMeta,
-                    color = colors.dangerMuted,
+                    color = colors.dangerText,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }

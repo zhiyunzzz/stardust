@@ -68,6 +68,7 @@ import com.stardust.app.ui.starmap.StarMapCanvas
 import com.stardust.app.ui.starmap.StarMapViewportPolicy
 import com.stardust.app.ui.starmap.StarRenderSnapshot
 import com.stardust.app.ui.starmap.parseCategoryColorHex
+import com.stardust.app.ui.theme.NightVisionPalette
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
@@ -170,9 +171,10 @@ internal fun FocusSetupSheet(
                     label = "暗红夜视",
                     selected = draft.nightVision,
                     onClick = onNightVisionToggled,
+                    selectedBadge = true,
                 )
                 InlineNote(
-                    text = "夜视会压低蓝绿光，星色与系统栏一起转入暗红。",
+                    text = "夜视只将星点光谱压低到暗红，界面保持曜石炭黑。",
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                 )
             }
@@ -231,7 +233,7 @@ internal fun FocusPreflightScreen(
                 Text(
                     text = "$plannedMinutes 分钟 · ${categoryName ?: "未分类"}",
                     style = StardustType.numericMeta,
-                    color = colors.textMuted,
+                    color = colors.textSecondary,
                     modifier = Modifier.padding(top = 3.dp),
                 )
             }
@@ -272,10 +274,21 @@ internal fun FocusPreflightScreen(
                 onAction = onOpenDndSettings,
             )
             if (nightVision) {
-                InlineNote(
-                    text = "暗红夜视将在开始后接管星图与系统栏。",
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NightVisionBadge("暗红夜视")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "已启用 · 开始后仅星点转入暗红光谱",
+                        style = StardustType.bodyCompact,
+                        color = colors.textSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
         if (!airplaneModeOn) {
@@ -312,7 +325,7 @@ private fun PreflightSection(
             .padding(bottom = 12.dp)
             .clip(shape)
             .background(colors.surfaceSheet)
-            .border(stardustHairline(), colors.hairline, shape)
+            .border(stardustHairline(), colors.hairlineStrong, shape)
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -325,7 +338,7 @@ private fun PreflightSection(
             Text(
                 text = status,
                 style = StardustType.numericMeta,
-                color = if (statusDanger) colors.dangerMuted else colors.textSecondary,
+                color = if (statusDanger) colors.dangerText else colors.textSecondary,
             )
         }
         Text(
@@ -334,10 +347,31 @@ private fun PreflightSection(
             color = colors.textSecondary,
             modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
         )
-        ActionButton(
-            text = actionLabel,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = onAction,
+        FocusSecondaryAction(text = actionLabel, onClick = onAction)
+    }
+}
+
+/** Quiet secondary action: soft fill only, no frame, still a full 48dp target. */
+@Composable
+private fun FocusSecondaryAction(
+    text: String,
+    onClick: () -> Unit,
+) {
+    val colors = StardustTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(colors.surfaceElevated)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = StardustType.bodyCompact,
+            color = colors.textPrimary,
         )
     }
 }
@@ -399,6 +433,7 @@ internal fun FocusActiveScreen(
                 canvasSize = activeSize,
                 motionTimeNanos = motionState,
                 motionEnabled = motionEnabled,
+                nightVisionStars = active.nightVision,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -410,11 +445,24 @@ internal fun FocusActiveScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = "专注中${if (dimmed) " · 屏幕已调暗" else ""}",
-                style = StardustType.constellationLabel,
-                color = colors.textSecondary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "专注中",
+                    style = StardustType.constellationLabel,
+                    color = colors.textSecondary,
+                )
+                if (active.nightVision) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    NightVisionBadge("暗红夜视")
+                }
+                if (dimmed) {
+                    Text(
+                        text = " · 屏幕已调暗",
+                        style = StardustType.constellationLabel,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
             Text(
                 text = clock,
                 style = StardustType.focusClock,
@@ -426,7 +474,7 @@ internal fun FocusActiveScreen(
             Text(
                 text = "轻触屏幕可提前结束",
                 style = StardustType.numericMeta,
-                color = colors.textMuted,
+                color = colors.textSecondary,
                 modifier = Modifier.padding(top = 2.dp),
             )
             Spacer(modifier = Modifier.weight(1f))
@@ -618,7 +666,7 @@ internal fun FocusSummaryScreen(
                     Text(
                         text = "勿扰状态尚未恢复",
                         style = StardustType.bodyCompact,
-                        color = colors.dangerMuted,
+                        color = colors.dangerText,
                     )
                     Text(
                         text = "星屑会保留原始快照；请在勿扰访问设置中重新授权后返回，或按下方提示处理。",
@@ -682,6 +730,7 @@ private fun FocusToggleRow(
     selected: Boolean,
     onClick: () -> Unit,
     dot: Color? = null,
+    selectedBadge: Boolean = false,
 ) {
     val colors = StardustTheme.colors
     val shape = RoundedCornerShape(8.dp)
@@ -716,12 +765,30 @@ private fun FocusToggleRow(
             color = colors.textPrimary,
             modifier = Modifier.weight(1f),
         )
-        Text(
-            text = if (selected) "已选" else "选择",
-            style = StardustType.numericMeta,
-            color = if (selected) colors.textPrimary else colors.textMuted,
-        )
+        if (selected && selectedBadge) {
+            NightVisionBadge("已选")
+        } else {
+            Text(
+                text = if (selected) "已选" else "选择",
+                style = StardustType.numericMeta,
+                color = if (selected) colors.textPrimary else colors.textMuted,
+            )
+        }
     }
+}
+
+/** Compact night-vision state badge: the only filled use of nvAccentPrimary. */
+@Composable
+private fun NightVisionBadge(text: String) {
+    Text(
+        text = text,
+        style = StardustType.numericMeta,
+        color = NightVisionPalette.onAccent,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(NightVisionPalette.accentPrimary)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
 }
 
 /** Filled primary action for Focus flows; destructive actions stay outlined. */

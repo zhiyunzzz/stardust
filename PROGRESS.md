@@ -1,25 +1,24 @@
 # PROGRESS
 
-- **Current State**：`main`；**S1a–S4 已通过 Gate 2 并提交（S4 `0d11e37`）**；**S5 实现与真机烟雾完成，plan-reviewer 第 2 轮复审 PASS（0 Blocker）**；本轮收尾提交后停在 **S5 Gate 2** 等验收，未进入 S6/S7。
+- **Current State**：`main`；**S1a–S4 已通过 Gate 2 并提交（S4 `0d11e37`）**；**S5 已实现并提交（核心 `7adb006` + 本次 `style:` 统一提交）**；配色/可读性收尾完成，停在 **S5 Gate 2** 等最终验收，未进入 S6/S7。
 - **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`（均 Gate 2 PASS）。
-- **S5 Scope Landed（未提交，待 S5 Gate 2）**：
-  - 纯逻辑/状态机：新增 `focus/FocusDndPrefs.kt`（`FocusPrefsStore.edit(): Boolean`、append-only 快照、`FocusDndManager` 每次重检权限；`commit()` 先落盘 ownership→写 NONE，仅回读原值且快照清空成功才 `Restored`，否则保留快照 `Deferred`，冷启/ON_RESUME `reconcileResidual()`）、`focus/FocusAndroid.kt`（真实 DND gateway/窗口 flag/无 allowlist 的 startLockTask 守卫）、`focus/FocusAntiBurnIn.kt`（30s 调暗、120s 换挡 ±2–4dp、`motionEnabled=false` 冻结）、`focus/FocusSessionController.kt`（SETUP→PREFLIGHT→ACTIVE→METEOR/ENDING→SUMMARY 状态机、DND 快照、`settlementMutex`+`NonCancellable` 结算、`resumeEnding()`、按 sessionId 幂等写 `focus_sessions`、复活时重算 elapsed 并校验分类存在）。
-  - UI/主题：新增 `ui/focus/FocusHost.kt`、`ui/focus/FocusScreens.kt`（夜视设置、飞行模式/DND 预检、全屏专注、提前结束确认、摘要）；`ui/starmap/StarMapScreen.kt` 接入 FocusHost 与暗红主题/系统栏过渡；`MainActivity.kt` 启动接入专注控制器；`AppContainer.kt` 注入 FocusPrefs/DND/Session 依赖及 `loadCategory/loadFocusRecord/insertFocusRecord`；`AndroidManifest.xml` 增加 `ACCESS_NOTIFICATION_POLICY`。
-  - 夜视与文档：`ui/theme/Color.kt` 星色亮度 `L∈[0.30,0.72]` 归一化线性映射到 `#8C3F3A`–`#CB6F68`，`docs/DESIGN_SYSTEM.md` 同步；夜视锁定 token `#834B47`/`#B85E58`/`#120606`/`#A84440`，危险操作 1px 描边无填充，含文字 Sheet 无 blur，热区 ≥48dp，主计时 `tnum`（摘要数值未启用，见 Minor）。
+- **S5 Scope（已提交，待 S5 Gate 2 最终验收）**：
+  - 纯逻辑/状态机：`focus/FocusDndPrefs.kt`（`FocusPrefsStore.edit(): Boolean`、append-only 快照、`FocusDndManager` 每次重检权限；`commit()` 先落盘 ownership→写 NONE，仅回读原值且快照清空成功才 `Restored`，否则保留快照 `Deferred`，冷启/ON_RESUME `reconcileResidual()`）、`focus/FocusAndroid.kt`（真实 DND gateway/窗口 flag/无 allowlist 的 `startLockTask` 守卫，仅在飞行模式系统页返回并确认开始后触发）、`focus/FocusAntiBurnIn.kt`（30s 调暗、120s 换挡 ±2–4dp、`motionEnabled=false` 冻结）、`focus/FocusSessionController.kt`（SETUP→PREFLIGHT→ACTIVE→METEOR/ENDING→SUMMARY、快照、`settlementMutex`+`NonCancellable` 幂等结算、`resumeEnding()`、按 sessionId 幂等写 `focus_sessions`、复活重算 elapsed 并校验分类存在）。
+  - 主题/色板：`ui/theme/Color.kt`、`Theme.kt`、`res/values/colors.xml` 切到 Linear 曜石炭黑（L0 `#07080B→#0B0D12`、Sheet `#101218`、`surfaceElevated #15171E`）；S5 壳层全相保持曜石，不再整页染红；夜视仅作用星图场景/星点光谱（`#050101` 底、`L∈[0.30,0.72]`→`#8C3F3A–#CB6F68`），保留锁定 token `#834B47/#B85E58/#120606/#A84440`、240ms 系统栏过渡、`tnum`、≥48dp 热区、含文字 Sheet/Dialog 零 `blur`。
+  - 小字对比度拆分：新增 `dangerText #CC625D`，仅用于危险文字/错误提示/状态小字/「未开启、未授权」/危险按钮前景；`dangerMuted #A84440` 保留 1px 无填充危险描边（删除图标 tint 仍用作非文字）。可读弱文字 `textMuted` 提至 `#788296`；禁用态沿用弱化。`NightVisionPalette.textMuted` 保留 `#834B47`。
+  - UI/文档：`ui/focus/FocusHost.kt`、`FocusScreens.kt`（暗红夜视行整行可点切换并显示已选徽标；预检/专注页仍有 ≥48dp 夜视开关；次要按钮 `#15171E` 无外框，只靠底色分层）、`ui/starmap/StarMapScreen.kt`（L0 与 Focus 共用曜石系统栏）、`StarMapCanvas.kt`（经纬刻度主 0.11 / 次 0.08，夜视只换星图色）、`QuickCaptureSheet.kt`/`CategoryManagementScreen.kt`/`StarMapOverlays.kt`（仅文字用 `dangerText`）、`FoundationPreview.kt`、`docs/DESIGN_SYSTEM.md`（新色板、token 分工与对比度实测）。
   - 无新依赖；未改 `AGENTS.md`/Room schema/`app/schemas`/`gradle/libs.versions.toml`/wrapper/`.githooks`。
-- **Tests（新增/更新，纯 JVM）**：`test/.../focus/FocusDndPrefsTest.kt` 16（快照防覆盖/不宣告所有权/清空失败保快照/权限重检/残缺快照修复）、`FocusAntiBurnInTest.kt` 6（偏移边界/钳制/冻结/30s/120s）、`FocusSessionControllerTest.kt` 1（取消+并发 resumeEnding 只结算一次）；`NightVisionColorTest.kt` 9（含中间亮度线性）。
-- **Verification（最新收尾重跑，2026-12-23；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
-  - `./gradlew.bat testDebugUnitTest --console=plain` → **PASS**：BUILD SUCCESSFUL in 29s；**31 suites / 194 tests / 0 failures / 0 errors / 0 skipped**。
-  - `./gradlew.bat assembleDebug --console=plain` → **PASS**：BUILD SUCCESSFUL in 5s；APK **14,166,198 bytes**，sha256 `0692633a8f658fe1f36416f0bd08e582808afe3e2074d5b7b0edf9ae242344c1`。
-  - `./gradlew.bat lintDebug --console=plain` → **PASS**：BUILD SUCCESSFUL in 53s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
-  - 真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13/API33/360dp；`installDebug` 当前 APK）：
-    - 飞行模式未开时「开始专注」禁用；点「前往系统设置开启」在系统页开飞行模式并返回，预检变可开始；点开始→确认系统「屏幕固定」→`mLockTaskModeState=PINNED`、`zen=2`；prefs 同次含 `focus_dnd_original_interruption_filter=1`、`focus_dnd_active_session_id=<id>`、`focus_dnd_applied_by_us=true`。
-    - `am force-stop` 后 `lock=NONE/zen=2` 快照保留；重启应用恢复 ACTIVE+PINNED、夜视与快照（受控复测保持 20s+）。提前结束确认后 `lock=NONE/zen=0`，`focus_sessions` 落库 `completed=false/actual=0/airplane_mode_at_start=1`；解锁回前台经 ON_RESUME 对账清除快照，摘要显示按原快照恢复。
-    - 防烧屏 30s 后降亮、120s 换挡微移；轻触弹出提前结束，继续保留计时/亮度，确认结束恢复；运行中切换夜视开关立即全局切色；S4 `+` 新建与 `ACTION_SEND` 回归（含 2009 字符截到 2000）。
-    - 测毕 `pm clear`：DB **0 stars / 0 categories / 0 focus_sessions**、shared_prefs 0、DND 权限撤销、飞行模式/勿扰关、旋转与亮度回原值、`lock=NONE`、无 FATAL。
-- **Review（plan-reviewer）**：第 1 轮 BLOCKED 2 项（DND 快照须先 commit/原子落盘后写 filter；ENDING 结算不能被调用方取消/须串行幂等）→ 已修 → **第 2 轮复审 PASS（0 Blocker，只读）**，已确认两项关闭、194 tests 真实。
+- **Tests（新增/更新，纯 JVM）**：`focus/FocusDndPrefsTest.kt` 16（快照防覆盖/不宣告所有权/清空失败保快照/权限重检/残缺快照修复）、`FocusAntiBurnInTest.kt` 6（偏移边界/钳制/冻结/30s/120s）、`FocusSessionControllerTest.kt` 1（取消+并发 `resumeEnding` 只结算一次）；`NightVisionColorTest.kt` 9（含中间亮度线性）；`StardustPaletteTest.kt` 覆盖固定 hex/alpha、`dangerMuted` 与 `dangerText` 拆分、危险徽标 token，以及 `#CC625D`/`#788296` 在 `#07080B/#101218/#15171E` 上均 `>=4.5:1`。
+- **Verification（最新统一提交前，2026-12-23；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
+  - `./gradlew.bat --console=plain testDebugUnitTest` → **PASS**：BUILD SUCCESSFUL in 34s；**31 suites / 196 tests / 0 failures / 0 errors / 0 skipped**。
+  - `./gradlew.bat --console=plain assembleDebug` → **PASS**：BUILD SUCCESSFUL in 3s；APK **14,166,171 bytes**，sha256 `d7a061db57a821a4344d2ba8871a9f02c80dba9483b4ec2041667d0f7bd428c4`。
+  - `./gradlew.bat --console=plain lintDebug` → **PASS**：BUILD SUCCESSFUL in 47s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
+  - 真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13/API33/360dp）已验看上一版曜石/夜视色板与 S5 全流程并整体通过：`#15171E` 无外框次按钮边界可辨；经纬刻度 0.11/0.08 可读；Focus↔L0 240ms 系统栏过渡录屏 465 帧无闪白、无旧蓝残留；`#E8EAEE` 暗室观感由用户真机确认。S5 核心真机烟雾见下条；**最后 `#CC625D/#788296` 小字对比度拆分后按要求仅重跑三命令，未重新装包真机复验**。
+  - 真机 S5 烟雾：飞行模式未开时开始禁用；系统页开启并返回后可开始→确认屏幕固定→`mLockTaskModeState=PINNED/zen=2`，prefs 同次含原 `filter=1`、`applied_by_us=true`；`am force-stop` 后 `lock=NONE/zen=2` 快照保留，冷启恢复 ACTIVE+PINNED、夜视与快照；提前结束确认后 `lock=NONE/zen=0`，`focus_sessions` 落库 `completed=false/actual=0`，解锁回前台对账清快照、摘要文案正确；防烧屏 30s 降亮、120s 换挡微移 ±2–4dp、继续/结束正确；S4 `+` 新建与 `ACTION_SEND` 回归（含 2009 字符截到 2000）通过。测毕 `pm clear`：DB 0 stars/0 categories/0 focus_sessions、shared_prefs 0、DND 权限撤销、飞行模式/勿扰/旋转/亮度复原、`lock=NONE`、无 FATAL。
+  - 夜视交互实测：Focus 设置行整体可点，`uiautomator` 可点击 bounds `[60,1923][1020,2067]`（960×144px @3x = 48dp）；点击中心与上下边缘均可切换「选择↔已选」；进入预检后通过「准备专注/专注中」页的开启/关闭夜视按钮继续切换（高度 ≥48dp）。
+- **Review（plan-reviewer）**：S5 核心第 1 轮 BLOCKED 2 项（DND 快照先原子落盘 ownership 再写 filter；ENDING 结算不可取消且须串行幂等）→ 已修 → **第 2 轮复审 PASS（0 Blocker，只读）**；后续曜石色板、夜视徽标与小字对比度拆分按人类真机验收意见收尾，无状态机/契约改动。
 - **Known Issues / Constraints（带入 S5 Gate 2；不阻塞）**：
-  - 真机未跑/`MANUAL_PENDING`：API 34+ tile/快捷方式分支（API33 设备不可达，沿用 S4 记录）；25 分钟自然到点→流星→结算（未等满）；`ENDING` 期间强杀/Activity 重建（仅单测覆盖取消+并发恢复）；运行中撤销 DND 权限后再授权恢复、启动前已有非 ALL 勿扰过滤器的真机回归（单测覆盖）；系统减动效/省电冻结微移的真机路径（单测覆盖逻辑）。`assembleRelease` **未运行**；S4 `QuickCaptureActivity` 导出权限风险等未触及 Minor 原样保留。
-  - 复审非阻塞 Minor：`sessionPrefs.clear()`/`toggleNightVision`/`registerStarCreated` 的持久化返回值未处理；残缺快照清理失败返回 `NothingToRestore`；同会话 `AlreadyApplied` 未复核 filter 仍 NONE；DB 异常只置 `recordSaved=false` 无重试；摘要数值未用 `tnum`、设置抽屉分类色点未做夜视映射、防烧屏微移尚未传入 `FocusScreens`。
+  - 真机未跑/`MANUAL_PENDING`：API 34+ tile/快捷方式分支（API33 设备不可达）；25 分钟自然到点→流星→结算（未等满）；`ENDING` 期间强杀/Activity 重建（仅单测覆盖）；运行中撤销 DND 权限后再授权恢复、启动前已有非 ALL 勿扰过滤器的真机回归（单测覆盖）；减动效/省电冻结微移真机路径（单测覆盖逻辑）。`assembleRelease` **未运行**；S4 `QuickCaptureActivity` 导出权限风险等未触及 Minor 原样保留。
+  - S5 复审非阻塞 Minor：`sessionPrefs.clear()`/`toggleNightVision`/`registerStarCreated` 持久化返回值未处理；残缺快照清理失败返回 `NothingToRestore`；同会话 `AlreadyApplied` 未复核 filter；DB 异常只置 `recordSaved=false` 无重试；摘要数值未用 `tnum`、设置抽屉分类色点未做夜视映射、防烧屏微移尚未传入 `FocusScreens`。
   - 规格锁版不变；Robolectric 4.18.1 仅 `app/src/test` 真实 SQLite；不进入 S6（列表/搜索/巡天/回放/导入导出）或 S7（Ktor CIO LAN）。
-- **Next Exact Step**：向人类输出 `[REPORT] S5` 并停在 **S5 Gate 2** 等验收；验收前不进入 S6/S7、不再扩功能。
+- **Next Exact Step**：等人类对 **S5 Gate 2** 最终验收；未获明确放行前不进入 S6/S7、不再扩功能。
