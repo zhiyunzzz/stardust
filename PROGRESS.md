@@ -1,13 +1,14 @@
 # PROGRESS
 
-- **Current State**：`main`，HEAD `8e63b16`；S1a / S1b / S1c 均已通过 Gate 2 并提交；**S2a 已落盘并通过三命令 + 真机烟测；plan-reviewer 初审 BLOCKED（2 Blocker + 6 Minor）已全部修复，待同一 reviewer 复审与提交**，停 **S2a Gate 2**。未进入 S2b。
+- **Current State**：`main`，HEAD `74f750f`；S1a / S1b / S1c / **S2a** 均已落盘、验证并提交；plan-reviewer S2a 初审 BLOCKED → 2 Blocker + 6 Minor 全部修复 → 复审 **PASS**；**停 S2a Gate 2 等人类验收，未进入 S2b**。
 - **Completed Slices**：
   - S1a（Gate 2 PASS，2026-12-22）：工程骨架 + 深空 / 暗红夜视视觉基座；commit `1b71d2b`。
   - S1b（Gate 2 PASS，2026-12-22）：Room 3 表 + DAO + `@Transaction` + Schema v1（identityHash `0a9361ac...`）；Robolectric 真实 SQLite 单测；commit `b5932cd` + docs `514e3fe`。
   - S1c（Gate 2 PASS，2026-12-22）：`StarRenderSnapshot`（迭代 O(V+E)）/ `core/capture` & `core/export` 契约 / `AppContainer`；commit `6cf47c8` + docs `8e63b16`。
+  - S2a（已提交，待人类 Gate 2 验收；2026-12-23）：双层星空 Canvas + 质心/平移相机 + L0 壳层 + 真机烟测；commit `74f750f`。
 - **Gate 2 裁决 / 延后待办（S1b 验收裁定，仍有效）**：
   - 3 个 Repository 随 S1b 提前落地；Robolectric 4.18.1 仅限 `app/src/test` 真实 SQLite 单测（`AGENTS.md` §2 显式例外）；纯逻辑仍纯 JVM；JDK 17 下不把 Robolectric 模拟 SDK 升 API 36/37；乐观锁其余写方法 CAS 延后至 **S7 LAN API**；Undo 专用单测延后至 **S2b**。
-- **S2a Scope Landed（未提交）**：
+- **S2a Scope Landed（已提交 `74f750f`）**：
   - 渲染 / 相机纯逻辑：`ui/starmap/{StarDimRefresh,StarMapViewport,StarMapBackdrop,StarMapTicks,StarMapScene,StarMapCanvas}.kt`；`core/time/AppClock.kt`；`AppContainer` 注入 `clock`；`StarRenderSnapshot` 增 `dimDueAtMillis` 与 `applyDimming = false`（S6 回放旁路，已测）。
   - 画面 / 壳层：`ui/components/{StardustShell,StardustSky}.kt`；`ui/FoundationPreview.kt` 复用共享壳；`MainActivity` → `StarMapRoute`。顶栏左「星屑 + tnum 总数」，右 4 个 48dp 图标 0dp 间距；底栏仅居中 `+`（56dp 细环，暂 Toast 占位，不提前做 S3）；空态为星图装饰 +「轻点底栏落星」；`FitAll` 仅视图偏离默认时右下淡入，与 `+` 同水平中线；双击 / `FitAll` 重置。
   - 星空：既有 `StardustSky` 叠 256×256 最近邻噪点（`TileMode.Repeated` + 显式 `Paint.filterQuality = None`）；固定种子 108 星尘；三层光衰星体（RAW 呼吸 / INCUBATING 虚线圈 + 轨道粒子 / LANDED 实线圈 + 十字星芒）；父→子线性渐变连线；顶 / 左 RA·Dec 物理 1px 刻度；11.5sp 星座注记仅 Lv.2+ 且非空名；30 天暗化 ×0.35。
@@ -22,11 +23,12 @@
   - `.\gradlew.bat lintDebug` → **PASS**：BUILD SUCCESSFUL in 39s；**0 errors / 3 warnings**（`OldTargetApi` / `AndroidGradlePluginVersion` / `NewerVersionAvailable`，均规格锁版；`s2a-lint-3.log`）。
   - 真机烟雾：**PASS**（见上；vivo V2279A / Android 13，adb 在线；`installDebug` 首次被确认框取消后重装成功）。
   - 只读核销：`1b71d2b` 仅回填启动组件 + EOF 换行；`6cf47c8` 仅在 AGENTS §2 增 Robolectric 例外（未削弱门禁 / 止损 / 协同）；`backup_rules.xml` 与 `data_extraction_rules.xml` 全量排除 root / file / database / sharedpref / external（Room db + `-wal`/`-shm`、后续 `FocusDndPrefs` 均不备份 / 不迁移）；`6cf47c8` 的 4 条 Minor = ①`brokenParentIds`→`brokenLinkChildIds`；②DESIGN 短标题补「跳过前导空行」；③补 3 条测试；④PROGRESS 记 S2 暗化刷新待办。
-- **plan-reviewer 初审（S2a）与整改**：
+- **plan-reviewer 审查（S2a）与整改**：
   - 初审 **BLOCKED**（2 Blocker + 6 Minor）；Blocker：① 世界变换内 INCUBATING/LANDED 细环与星芒在低倍率下 <1px 未兜底（已用 `minWorldStroke` 修复并补测试）；② PROGRESS 误写「无设备 NOT_RUN」而真机在线（已实装 + 真机烟测并修正）。Minor 全部修复：空态文案、`lifecycle-runtime-compose` 传递依赖（暂未新增直接依赖，已报备）、测试补强（低视口中心化、超大内容 MIN_SCALE 居中说明、光衰/装饰/暗化连线断言）、Float 秒精度（改 elapsed nanos + Double）、`motionEnabled` ON_RESUME 重读、视口首帧/内容变化 re-clamp（改 nullable `userViewport` 模型）。
+  - 修复后复审 **PASS**：2 Blocker 闭环、6 Minor 全部落盘；仅余 3 条不阻塞建议（`lifecycle-runtime-compose` 下个依赖窗口显式声明；S2b 顺手补双指 pinch 烟测；3 个新 Scene 测试名以代码为准）。
 - **Known Issues / Constraints**：
   - Robolectric 4.18.1 运行期依赖 `android-all-instrumented`（~207 MB，本机已预热 `~/.m2/repository`）；S2a 新增测试均纯 JVM。
-  - 规格锁版：AGP 9.5.3 / 显式 KGP 2.3.20 / KSP 2.3.15 / Gradle 9.6.0 / Room 2.8.5；`collectAsStateWithLifecycle` / `LifecycleEventEffect` 目前来自传递的 `lifecycle-runtime-compose`，未直接声明（若 reviewer 仍要求可另开批准）。
-  - S2a 未提交；未做 S2b 的选星 / 详情 / 拖星 / 删星 / Undo；`capture` / `export` 仅契约。
-  - 全程未执行任何 reset / checkout / clean；`HEAD 8e63b16` 仍为 S1c 提交。
-- **Next Exact Step**：`git add -A` 暂存全部 S2a 修复 → 同一 `plan-reviewer` 只读复审 → PASS 后提交 S2a（建议 `feat(s2a): add star map canvas, camera gestures and L0 shell`）→ 停 **S2a Gate 2** 汇报，不自动进 S2b。
+  - 规格锁版：AGP 9.5.3 / 显式 KGP 2.3.20 / KSP 2.3.15 / Gradle 9.6.0 / Room 2.8.5；`collectAsStateWithLifecycle` / `LifecycleEventEffect` 目前来自传递的 `lifecycle-runtime-compose`，未直接声明（reviewer 已接受本轮不加，下个依赖窗口建议显式声明）。
+  - S2a 已提交（`74f750f`）；未做 S2b 的选星 / 详情 / 拖星 / 删星 / Undo；`capture` / `export` 仅契约。
+  - 全程未执行任何 reset / checkout / clean；S2a 提交后 HEAD 为 `74f750f`。
+- **Next Exact Step**：等人类验收 **S2a Gate 2**；通过后再按放行范围开始 S2b（本次不自动推进）。
