@@ -63,7 +63,7 @@ class LanServerController(
         }
     }
 
-    fun start(): LanServerState {
+    fun start(staticAssetProvider: LanStaticAssetProvider? = null): LanServerState {
         val myGeneration = synchronized(lock) {
             if (server != null || isStarting) return _state.value
             isStarting = true
@@ -90,6 +90,7 @@ class LanServerController(
                 bindAddress = bindAddress,
                 authManager = manager,
                 mutationService = mutationService,
+                staticAssetProvider = staticAssetProvider,
                 nowMillis = clock::nowMillis,
             )
         } catch (error: Throwable) {
@@ -148,18 +149,21 @@ class LanServerController(
     }
 
     fun stop() {
-        val (toStop, jobs) = synchronized(lock) {
+        val (toStop, currentAuth, jobs) = synchronized(lock) {
             startGeneration += 1L
             isStarting = false
             val s = server
+            val m = authManager
             val obs = listOfNotNull(starObserverJob, categoryObserverJob)
             server = null
             authManager = null
             starObserverJob = null
             categoryObserverJob = null
             _state.value = LanServerState.Stopped
-            s to obs
+            Triple(s, m, obs)
         }
+        // Revoke sessions and sever SSE synchronously before asynchronous engine shutdown.
+        currentAuth?.revokeAllSessions()
         jobs.forEach(Job::cancel)
         if (toStop != null) {
             observerScope.launch {

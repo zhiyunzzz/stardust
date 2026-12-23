@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.stardust.app.MainActivity
 import com.stardust.app.R
 import com.stardust.app.StardustApp
+import io.ktor.http.ContentType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,6 +34,8 @@ import kotlinx.coroutines.launch
  */
 class LanServerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
     private var wifiLock: WifiManager.WifiLock? = null
 
     @Volatile
@@ -74,7 +77,7 @@ class LanServerService : Service() {
                 }
                 acquireWifiLock()
                 serviceScope.launch {
-                    val state = controller.start()
+                    val state = controller.start(staticAssetProvider = ::loadWebAsset)
                     if (isShuttingDown || !isActive) {
                         controller.stop()
                         releaseWifiLock()
@@ -82,7 +85,8 @@ class LanServerService : Service() {
                     }
                     when (state) {
                         is LanServerState.Running -> updateNotification(state)
-                        else -> {
+                        is LanServerState.Starting -> Unit
+                        is LanServerState.Error, LanServerState.Stopped -> {
                             releaseWifiLock()
                             stopForegroundAndSelf(startId)
                         }
@@ -171,6 +175,19 @@ class LanServerService : Service() {
         runCatching {
             if (!lock.isHeld) lock.acquire()
         }
+    }
+
+    private fun loadWebAsset(assetName: String): LanWebAsset? {
+        val contentType = when (assetName) {
+            "index.html" -> ContentType.Text.Html.withParameter("charset", "utf-8")
+            "style.css" -> ContentType.Text.CSS.withParameter("charset", "utf-8")
+            "app.js" -> ContentType.Application.JavaScript.withParameter("charset", "utf-8")
+            else -> return null
+        }
+        val bytes = runCatching {
+            applicationContext.assets.open("web/$assetName").use { it.readBytes() }
+        }.getOrNull() ?: return null
+        return LanWebAsset(contentType = contentType, bytes = bytes)
     }
 
     private fun releaseWifiLock() {

@@ -21,6 +21,7 @@ import io.ktor.server.request.header
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
@@ -30,7 +31,7 @@ import io.ktor.server.routing.routing
 import io.ktor.server.sse.SSE
 import io.ktor.server.sse.sse
 import io.ktor.sse.ServerSentEvent
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
@@ -40,6 +41,25 @@ import java.io.IOException
 private const val MAX_REQUEST_BODY_BYTES = 128 * 1024
 private const val SSE_HEARTBEAT_INTERVAL_MILLIS = 15_000L
 private const val SSE_BUFFER_CAPACITY = 32
+private const val STATIC_CSP =
+    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+        "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+data class LanWebAsset(
+    val contentType: ContentType,
+    val bytes: ByteArray,
+)
+
+fun interface LanStaticAssetProvider {
+    fun load(assetName: String): LanWebAsset?
+}
+
+private val ALLOWED_STATIC_ASSETS = mapOf(
+    "/" to "index.html",
+    "/index.html" to "index.html",
+    "/style.css" to "style.css",
+    "/app.js" to "app.js",
+)
 
 class RunningLanServer(
     val host: String,
@@ -66,6 +86,7 @@ object LanHttpServer {
         ports: IntRange = LAN_PORT_MIN..LAN_PORT_MAX,
         authManager: LanAuthManager,
         mutationService: LanStarMutationService,
+        staticAssetProvider: LanStaticAssetProvider? = null,
         nowMillis: () -> Long = System::currentTimeMillis,
     ): PortBindResult<RunningLanServer> {
         return LanPortBinder.bindFirstAvailablePort(ports = ports) { port ->
@@ -126,19 +147,23 @@ object LanHttpServer {
                 }
 
                 routing {
-                    get("/") {
-                        call.respondJson(
-                            HttpStatusCode.OK,
-                            StardustJson.stringify(
-                                JsonValue.Obj(
-                                    linkedMapOf(
-                                        "service" to JsonValue.Str("stardust-lan"),
-                                        "webUi" to JsonValue.Bool(false),
-                                        "status" to JsonValue.Str("API_READY"),
-                                    ),
-                                ),
-                            ),
-                        )
+                    for ((routePath, assetName) in ALLOWED_STATIC_ASSETS) {
+                        get(routePath) {
+                            val asset = staticAssetProvider?.load(assetName)
+                            if (asset == null) {
+                                call.respondJson(
+                                    HttpStatusCode.NotFound,
+                                    LanJsonCodec.encodeError("WEB_ASSET_NOT_FOUND", "静态工作台资源缺失：$assetName"),
+                                )
+                                return@get
+                            }
+                            call.response.header("Content-Security-Policy", STATIC_CSP)
+                            call.respondBytes(
+                                bytes = asset.bytes,
+                                contentType = asset.contentType,
+                                status = HttpStatusCode.OK,
+                            )
+                        }
                     }
 
                     get("/api/health") {
@@ -457,6 +482,9 @@ object LanHttpServer {
                         }
                         val (session, client) = registered
                         try {
+                            if (authManager.validateSession(session.token) == null) {
+                                return@sse
+                            }
                             send(
                                 ServerSentEvent(
                                     event = "connected",
@@ -553,7 +581,7 @@ private suspend fun ApplicationCall.readBoundedBody(): String? {
         )
         return null
     }
-    val packet = receiveChannel().readRemaining((MAX_REQUEST_BODY_BYTES + 1).toLong())
+    val packet = receiveChannel().readBuffer((MAX_REQUEST_BODY_BYTES + 1).toLong())
     val bytes = packet.readByteArray()
     if (bytes.size > MAX_REQUEST_BODY_BYTES) {
         respondJson(

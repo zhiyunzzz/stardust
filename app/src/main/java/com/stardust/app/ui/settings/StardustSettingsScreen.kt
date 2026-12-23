@@ -1,7 +1,13 @@
 package com.stardust.app.ui.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,12 +20,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,8 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.stardust.app.BuildConfig
+import com.stardust.app.StardustApp
 import com.stardust.app.entry.ShortcutPin
+import com.stardust.app.lan.LanServerService
+import com.stardust.app.lan.LanServerState
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.starmap.ActionButton
@@ -112,6 +123,7 @@ fun StardustSettingsScreen(
                         section.title == "分类与删星偏好" && row.title == "分类管理与排序"
                     val isExportImportRow = section.title == "本地备份与导出" &&
                         (row.title.startsWith("Markdown /") || row.title.startsWith("JSON 导入"))
+                    if (section.title == "LAN 工作台与 PIN") continue
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -146,6 +158,9 @@ fun StardustSettingsScreen(
                             color = if (row.live) colors.textSecondary else colors.textMuted,
                         )
                     }
+                }
+                if (section.title == "LAN 工作台与 PIN") {
+                    LanWorkbenchSettingsBlock()
                 }
                 if (section.title == "显示与快捷方式") {
                     val context = LocalContext.current
@@ -226,6 +241,107 @@ private data class SettingsRow(val title: String, val state: String, val live: B
 
 private data class SettingsSection(val title: String, val rows: List<SettingsRow>)
 
+@Composable
+private fun LanWorkbenchSettingsBlock() {
+    val context = LocalContext.current
+    val colors = StardustTheme.colors
+    val controller = remember(context) {
+        (context.applicationContext as? StardustApp)?.container?.lanServerController
+    }
+    val lanState by (controller?.state ?: remember {
+        kotlinx.coroutines.flow.MutableStateFlow<LanServerState>(LanServerState.Stopped)
+    }).collectAsState()
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) {
+        LanServerService.start(context)
+    }
+
+    val startLan = {
+        val needsNotificationPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        if (needsNotificationPermission) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            LanServerService.start(context)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 6.dp)
+            .background(colors.surfaceSheet, RoundedCornerShape(6.dp))
+            .border(stardustHairline(), colors.hairlineStrong, RoundedCornerShape(6.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (val state = lanState) {
+            is LanServerState.Running -> {
+                Text(
+                    text = "运行中 · ${state.url}",
+                    style = StardustType.numericMeta,
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = "当前 PIN：${state.pin} · 代次 #${state.pinGeneration}",
+                    style = StardustType.numericMeta,
+                    color = colors.textSecondary,
+                )
+            }
+            LanServerState.Starting -> {
+                Text(
+                    text = "正在绑定局域网端口…",
+                    style = StardustType.bodyCompact,
+                    color = colors.textSecondary,
+                )
+            }
+            is LanServerState.Error -> {
+                Text(
+                    text = state.message,
+                    style = StardustType.bodyCompact,
+                    color = colors.dangerText,
+                )
+            }
+            LanServerState.Stopped -> {
+                Text(
+                    text = "未运行 · 仅限当前局域网私网访问",
+                    style = StardustType.bodyCompact,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (lanState is LanServerState.Running || lanState is LanServerState.Starting) {
+                ActionButton(
+                    text = "停止",
+                    danger = true,
+                    onClick = { LanServerService.stop(context) },
+                )
+                if (lanState is LanServerState.Running) {
+                    ActionButton(
+                        text = "重置 PIN",
+                        onClick = { LanServerService.resetPin(context) },
+                    )
+                }
+            } else {
+                ActionButton(
+                    text = "启动工作台",
+                    onClick = { startLan() },
+                )
+            }
+        }
+        InlineNote("重置 PIN 会立即吊销所有旧会话并断开活跃 SSE 连接。")
+    }
+}
+
 private val SETTINGS_SECTIONS = listOf(
     SettingsSection(
         "星图与视觉",
@@ -277,8 +393,8 @@ private val SETTINGS_SECTIONS = listOf(
     SettingsSection(
         "LAN 工作台与 PIN",
         listOf(
-            SettingsRow("启动局域网工作台", "计划 · S7"),
-            SettingsRow("重置 PIN / 吊销会话", "计划 · S7"),
+            SettingsRow("启动局域网工作台", "已生效 · S7", live = true),
+            SettingsRow("重置 PIN / 吊销会话", "已生效 · S7", live = true),
         ),
     ),
     SettingsSection(

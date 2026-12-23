@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>STARDUST · 局域网工作台</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- PIN 登录视图 -->
+  <main id="pin-view" class="pin-screen" hidden>
+    <form id="pin-form" class="pin-card" autocomplete="off">
+      <div class="pin-brand">STARDUST</div>
+      <div class="pin-subtitle">局域网桌面工作台</div>
+      <label class="field-label" for="pin-input">6 位一次性访问 PIN</label>
+      <input
+        id="pin-input"
+        class="pin-input tnum"
+        type="text"
+        inputmode="numeric"
+        maxlength="6"
+        pattern="[0-9]{6}"
+        placeholder="000000"
+        autocomplete="one-time-code"
+        required
+      >
+      <p id="pin-error" class="pin-error" role="alert" hidden></p>
+      <button id="pin-submit" class="btn btn-primary" type="submit">解锁工作台</button>
+      <p class="pin-host tnum" id="pin-host-label"></p>
+    </form>
+  </main>
+
+  <!-- 三栏主工作台 -->
+  <div id="workbench-view" class="workbench" hidden>
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-drawer" class="icon-btn mobile-only" type="button" aria-label="展开星座树">树</button>
+        <button id="btn-toggle-left" class="icon-btn desktop-only" type="button" aria-label="折叠左栏">左</button>
+        <span class="wordmark">STARDUST</span>
+        <span id="host-badge" class="host-badge tnum"></span>
+      </div>
+      <div class="topbar-center">
+        <div class="sync-pill" id="sync-pill">
+          <span id="sse-dot" class="sse-dot"></span>
+          <span id="sse-label">连接中</span>
+          <span class="sync-sep">·</span>
+          <span id="last-sync" class="tnum">--:--:--</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button id="conflict-badge" class="conflict-badge tnum" type="button" hidden>冲突 0</button>
+        <button id="btn-toggle-right" class="icon-btn desktop-only" type="button" aria-label="切换右栏">详</button>
+        <button id="btn-logout" class="btn btn-ghost" type="button">锁定</button>
+      </div>
+    </header>
+
+    <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+
+    <div class="workspace-grid" id="workspace-grid">
+      <!-- 左栏：星座树与筛选器 -->
+      <aside class="rail rail-left" id="rail-left">
+        <div class="rail-header">
+          <span class="rail-title">星座与筛选</span>
+          <button id="btn-new-star" class="btn btn-small" type="button">新建</button>
+        </div>
+
+        <div class="filter-bar">
+          <input id="search-input" class="text-input" type="search" placeholder="检索星体内容">
+          <div id="category-filters" class="filter-chips"></div>
+        </div>
+
+        <nav id="star-tree" class="star-tree" aria-label="星座树"></nav>
+
+        <footer class="rail-footer tnum" id="rail-stats">0 颗星 · 0 分类</footer>
+      </aside>
+
+      <!-- 中栏：大纲编辑器与详情 -->
+      <main class="editor-pane" id="editor-pane">
+        <!-- 新建星体内嵌面板 -->
+        <section id="create-panel" class="inline-panel" hidden>
+          <div class="panel-header">
+            <span class="panel-title">落一颗新星</span>
+            <button id="btn-cancel-create" class="btn btn-small" type="button">取消</button>
+          </div>
+          <textarea id="create-content" class="editor-textarea create-textarea" rows="3" placeholder="记录一条碎片灵感…"></textarea>
+          <div class="panel-row">
+            <label class="inline-label" for="create-category">分类</label>
+            <select id="create-category" class="select-input"></select>
+            <label class="inline-label" for="create-parent">父星</label>
+            <select id="create-parent" class="select-input"></select>
+            <button id="btn-submit-create" class="btn btn-primary" type="button">写入</button>
+          </div>
+          <p id="create-error" class="inline-error" hidden></p>
+        </section>
+
+        <!-- 409 Conflict 顶部内嵌提示条 -->
+        <section id="conflict-bar" class="conflict-bar" role="alert" hidden>
+          <div class="conflict-head">
+            <span class="conflict-title tnum" id="conflict-summary">版本冲突</span>
+            <div class="conflict-actions">
+              <button id="btn-keep-remote" class="btn btn-small" type="button">保留远端</button>
+              <button id="btn-overwrite-local" class="btn btn-small btn-danger" type="button">覆盖本地</button>
+              <button id="btn-toggle-diff" class="btn btn-small" type="button">对比差异</button>
+            </div>
+          </div>
+          <div id="conflict-diff" class="conflict-diff" hidden>
+            <div class="diff-col">
+              <div class="diff-label tnum" id="diff-local-label">本地草稿</div>
+              <pre class="diff-text" id="diff-local-text"></pre>
+            </div>
+            <div class="diff-col">
+              <div class="diff-label tnum" id="diff-remote-label">服务端最新</div>
+              <pre class="diff-text" id="diff-remote-text"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- 空态 -->
+        <div id="editor-empty" class="editor-empty">
+          <div class="empty-title">未选中星体</div>
+          <div class="empty-desc">从左侧星座树选择一颗星体开始编辑，或点击「新建」记录新灵感。</div>
+        </div>
+
+        <!-- 编辑器 -->
+        <article id="editor-content" class="editor-container" hidden>
+          <div class="editor-meta-row">
+            <div class="status-group" id="status-group" role="group" aria-label="成熟度">
+              <button class="status-tag" data-status="RAW" type="button">RAW</button>
+              <button class="status-tag" data-status="INCUBATING" type="button">INCUBATING</button>
+              <button class="status-tag" data-status="LANDED" type="button">LANDED</button>
+            </div>
+            <span id="editor-version" class="revision-badge tnum">v1</span>
+          </div>
+
+          <textarea
+            id="editor-textarea"
+            class="editor-textarea"
+            placeholder="输入星体正文…"
+            aria-label="星体正文"
+          ></textarea>
+
+          <div class="editor-fields">
+            <div class="field-group">
+              <label class="field-label" for="editor-category">分类</label>
+              <select id="editor-category" class="select-input"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="editor-constellation">星座名</label>
+              <input id="editor-constellation" class="text-input" type="text" placeholder="可选星座注记">
+            </div>
+          </div>
+
+          <div class="editor-actions">
+            <button id="btn-save" class="btn btn-primary" type="button">保存</button>
+            <button id="btn-reignite" class="btn btn-small" type="button">重燃</button>
+            <button id="btn-delete-open" class="btn btn-small btn-danger" type="button">删除</button>
+            <span id="save-status" class="save-status tnum"></span>
+          </div>
+
+          <!-- 删星二次确认内嵌条 -->
+          <div id="delete-confirm-bar" class="delete-bar" hidden>
+            <span class="delete-prompt">确认删除此星体？</span>
+            <div class="delete-actions">
+              <button id="btn-delete-reparent" class="btn btn-small btn-danger" type="button">仅删此星（子星上挂）</button>
+              <button id="btn-delete-cascade" class="btn btn-small btn-danger" type="button">删除整棵子树</button>
+              <button id="btn-delete-cancel" class="btn btn-small" type="button">取消</button>
+            </div>
+          </div>
+        </article>
+      </main>
+
+      <!-- 右栏：坐标元数据、版本与同步记录 -->
+      <aside class="rail rail-right" id="rail-right">
+        <div class="rail-header">
+          <span class="rail-title">星体遥测</span>
+        </div>
+        <dl class="meta-list" id="telemetry-list">
+          <div class="meta-item">
+            <dt>ID</dt>
+            <dd id="meta-id" class="mono tnum">--</dd>
+          </div>
+          <div class="meta-item">
+            <dt>RA / X</dt>
+            <dd id="meta-posx" class="mono tnum">--</dd>
+          </div>
+          <div class="meta-item">
+            <dt>Dec / Y</dt>
+            <dd id="meta-posy" class="mono tnum">--</dd>
+          </div>
+          <div class="meta-item">
+            <dt>Revision</dt>
+            <dd id="meta-version" class="mono tnum">--</dd>
+          </div>
+          <div class="meta-item">
+            <dt>父星体</dt>
+            <dd id="meta-parent" class="mono tnum">--</dd>
+          </div>
+          <div class="meta-item">
+            <dt>最近更新</dt>
+            <dd id="meta-updated" class="mono tnum">--</dd>
+          </div>
+          <div class="meta-item">
+            <dt>最近交互</dt>
+            <dd id="meta-interacted" class="mono tnum">--</dd>
+          </div>
+          <div class="meta-item">
+            <dt>落地时间</dt>
+            <dd id="meta-landed" class="mono tnum">--</dd>
+          </div>
+        </dl>
+
+        <div class="rail-section-title">最近同步记录</div>
+        <ul id="sync-log" class="sync-log tnum"></ul>
+      </aside>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
