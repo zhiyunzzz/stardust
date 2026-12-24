@@ -37,6 +37,7 @@ html, body {
   font-family: var(--font-sans);
   font-size: var(--fs-body);
   line-height: 1.5;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -284,6 +285,10 @@ button, input, select, textarea {
 
 .sse-dot.is-offline {
   background: var(--danger-text);
+}
+
+.sync-pill.is-offline #sse-label {
+  color: var(--danger-text);
 }
 
 .sync-sep {
@@ -818,6 +823,19 @@ button, input, select, textarea {
     display: inline-flex;
   }
   .host-badge {
+    display: none;
+  }
+  .topbar-center #sse-label,
+  .topbar-center .sync-sep,
+  .topbar-center #last-sync {
+    display: none;
+  }
+  .sync-pill {
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+  #btn-logout {
     display: none;
   }
   .workspace-grid,

@@ -7,6 +7,7 @@ import com.stardust.app.data.VersionConflictException
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
+import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.data.repository.StarDeleteMode
 import java.util.UUID
 
@@ -114,9 +115,10 @@ class LanStarMutationService(
 
 /**
  * Room-backed [LanStarStore]. All optimistic-lock checks happen inside a
- * single Room transaction and delegate directly to existing [StarDao]
- * mutations so `version++`, iterative cycle checks, and `ON DELETE RESTRICT`
- * stay in one source of truth.
+ * single Room transaction. [updateStar] merges every patch field into one
+ * full-row write so a multi-field edit bumps `version` exactly once; move,
+ * delete, and reignite keep reusing [StarDao]'s guarded mutations so cycle
+ * checks and `ON DELETE RESTRICT` stay in one source of truth.
  */
 class RoomLanStarStore(private val db: StardustDatabase) : LanStarStore {
     private val starDao = db.starDao()
@@ -181,31 +183,27 @@ class RoomLanStarStore(private val db: StardustDatabase) : LanStarStore {
         if (req.hasCategoryId && req.categoryId != null && categoryDao.getById(req.categoryId) == null) {
             return@withTransaction LanMutationResult.NotFound("分类不存在：${req.categoryId}")
         }
-        if (req.content != null) {
-            starDao.updateContent(id, req.content, now)
+        val nextStatus = req.status ?: current.status
+        val updated = current.copy(
+            content = req.content ?: current.content,
+            categoryId = if (req.hasCategoryId) req.categoryId else current.categoryId,
+            constellationName = if (req.hasConstellationName) {
+                req.constellationName?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                current.constellationName
+            },
+            status = nextStatus,
+            posX = if (req.hasPosition) req.posX ?: current.posX else current.posX,
+            posY = if (req.hasPosition) req.posY ?: current.posY else current.posY,
+            isManualPos = if (req.hasPosition) req.isManualPos ?: current.isManualPos else current.isManualPos,
+            version = current.version + 1,
+            updatedAt = now,
+            lastInteractedAt = now,
+            landedAt = if (nextStatus == StarStatus.LANDED) current.landedAt ?: now else null,
+        )
+        if (starDao.update(updated) == 0) {
+            return@withTransaction LanMutationResult.NotFound("星体不存在：$id")
         }
-        if (req.hasCategoryId) {
-            starDao.updateCategory(id, req.categoryId, now)
-        }
-        if (req.status != null) {
-            starDao.updateStatus(id, req.status, now)
-        }
-        if (req.hasConstellationName) {
-            val normalizedName = req.constellationName?.trim()?.takeIf { it.isNotEmpty() }
-            starDao.updateConstellationName(id, normalizedName, now)
-        }
-        if (req.hasPosition) {
-            val latest = starDao.getById(id) ?: current
-            starDao.updatePosition(
-                id = id,
-                posX = req.posX ?: latest.posX,
-                posY = req.posY ?: latest.posY,
-                isManualPos = req.isManualPos ?: latest.isManualPos,
-                now = now,
-            )
-        }
-        val updated = starDao.getById(id)
-            ?: return@withTransaction LanMutationResult.NotFound("星体不存在：$id")
         LanMutationResult.Success(updated)
     }
 

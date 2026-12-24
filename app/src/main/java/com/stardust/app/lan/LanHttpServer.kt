@@ -39,6 +39,7 @@ import kotlinx.io.readByteArray
 import java.io.IOException
 
 private const val MAX_REQUEST_BODY_BYTES = 128 * 1024
+private const val BODY_READ_TIMEOUT_MILLIS = 5_000L
 private const val SSE_HEARTBEAT_INTERVAL_MILLIS = 15_000L
 private const val SSE_BUFFER_CAPACITY = 32
 private const val STATIC_CSP =
@@ -574,22 +575,30 @@ private suspend fun ApplicationCall.respondMutationFailure(result: LanMutationRe
 
 private suspend fun ApplicationCall.readBoundedBody(): String? {
     val declaredLength = request.contentLength()
-    if (declaredLength != null && declaredLength > MAX_REQUEST_BODY_BYTES) {
+    if (declaredLength == null) {
+        respondJson(
+            HttpStatusCode.LengthRequired,
+            LanJsonCodec.encodeError("LENGTH_REQUIRED", "请求体必须提供 Content-Length"),
+        )
+        return null
+    }
+    if (declaredLength > MAX_REQUEST_BODY_BYTES) {
         respondJson(
             HttpStatusCode.PayloadTooLarge,
             LanJsonCodec.encodeError("PAYLOAD_TOO_LARGE", "请求体超过上限"),
         )
         return null
     }
-    val packet = receiveChannel().readBuffer((MAX_REQUEST_BODY_BYTES + 1).toLong())
+    val packet = withTimeoutOrNull(BODY_READ_TIMEOUT_MILLIS) {
+        receiveChannel().readBuffer(declaredLength)
+    } ?: run {
+        respondJson(
+            HttpStatusCode.RequestTimeout,
+            LanJsonCodec.encodeError("REQUEST_TIMEOUT", "读取请求体超时"),
+        )
+        return null
+    }
     val bytes = packet.readByteArray()
-    if (bytes.size > MAX_REQUEST_BODY_BYTES) {
-        respondJson(
-            HttpStatusCode.PayloadTooLarge,
-            LanJsonCodec.encodeError("PAYLOAD_TOO_LARGE", "请求体超过上限"),
-        )
-        return null
-    }
     return bytes.toString(Charsets.UTF_8)
 }
 

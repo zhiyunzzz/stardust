@@ -1,22 +1,25 @@
 # PROGRESS
 
-- **Current State**：`main`，基线 `a7be4e5`；**S1a–S5 已通过 Gate 2**；**S6 已实现、复审 Blocker 已修并实跑通过、第 2 轮只读复审 PASS，本轮提交后停在 S6 Gate 2 等验收**；未进入 S7。
-- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`；S5 `7adb006`+`a7be4e5`（均 Gate 2 PASS）。
-- **S6 范围（本轮未提交）**：
-  - 列表/搜索/筛选/星座树：`ui/list/StarExplorerPolicy.kt`、`StarExplorerScreen.kt`；空态、全部/未分类/分类筛选、原星/孵化/已落地/隐藏已落地、时间倒序/星座树、折叠/展开、重置筛选。
-  - 巡天与星轨回放：`StarExplorerScreen`「巡天抽一颗/再抽一颗/查看星图」接 `StarMapViewportPolicy.focusOn` 飞镜居中并打开详情；`ui/timelapse/StarReplayPolicy.kt`、`StarTimelapseScreen.kt`（12 秒基准、0.5×/1×/2×、暂停/播放/拖动、`tnum`、夜视复用星图色板、不受 30 天暗化影响）。
-  - 本地导入导出：`core/export/{ExportModels,StardustJson,StardustBackupCodec,StardustExportAdapters,ImportPlanner}.kt`、`data/repository/ImportRepository.kt`、`ui/export/ExportImportScreen.kt`；Settings 入口；SAF `CreateDocument`/`OpenDocument` 写 Markdown/JSON/离线 HTML；JSON 备份 `schemaVersion=1`（stars/categories/focusSessions 归档）；导入仅恢复星点与分类，事务内防环/ID 重映射/悬空父提根/缺失分类置未分类，冲突策略 `SKIP / OVERWRITE / REGENERATE_IDS` 先预览后确认；专注记录归档不参与导入；不引入网络/WebView/新依赖。
-  - 复用红线：仅 DAO 增加 `@Update` 与 `ExportModels.focusSessions` 默认字段、`AppContainer.importRepository`、`StarMapViewportPolicy.focusOn`；未改 Room schema/`app/schemas`/`AGENTS.md`/Gradle 版本/wrapper/`.githooks`。
-- **Tests（新增，纯 JVM）**：`core/export/StardustExportTest.kt` 9、`core/export/ImportPlannerTest.kt` 7、`data/ImportRepositoryTest.kt` 6、`ui/list/StarExplorerPolicyTest.kt` 6、`ui/timelapse/StarReplayPolicyTest.kt` 6、`ui/starmap/StarMapViewportTest.kt` 新增 `focusOn` 4 测。
-- **Verification（2026-12-23 最终一轮；`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
-  - `./gradlew.bat --console=plain testDebugUnitTest` → **PASS**：BUILD SUCCESSFUL in 4s（UP-TO-DATE；修复后执行轮 14s）；**36 suites / 234 tests / 0 failures / 0 errors / 0 skipped**。
-  - `./gradlew.bat --console=plain assembleDebug` → **PASS**：BUILD SUCCESSFUL in 3s（UP-TO-DATE）；APK 14,446,791 bytes；`git diff --check` 通过。
-  - `./gradlew.bat --console=plain lintDebug` → **PASS**：BUILD SUCCESSFUL in 15s；**0 errors / 3 warnings**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
-  - 真机 vivo V2279A（`10AD5N2B0Z000SS`，Android 13/API33/360dp）`installDebug` 成功；50 星主烟雾：空态→灌注 50 星→三格式 SAF 导出（JSON 29,135B / MD 7,973B / HTML 15,554B）→导入预览 SKIP（新增 0、覆盖 0、跳过 50）→搜索 `026` 1/50→星座树折叠/展开→已落地 9/50→隐藏已落地 41/50→巡天 #004/#014 及查看星图→回放暂停/2×/拖动 36/50→恢复空库；更新包复验：列表首行点击后镜头居中所选星并弹详情，关闭详情后 Fit All 可见，详情/选中状态与空库导出页更新后的 JSON 说明核对；无 FATAL。
-  - 测毕恢复：真机 DB 0 stars / 0 categories / 0 focus_sessions、shared_prefs 空、下载导出物已删除；`airplane_mode_on=0`、`zen_mode=0`、旋转 `1/0`、`screen_brightness_mode=1`、`lock=NONE`。
-- **Review（plan-reviewer，只读）**：S6 第 1 轮 **BLOCKED（2 Blocker）** — ① `focusOn` 零调用/零测试，列表点星只弹详情不居中 → 已接 `onOpenStar` 飞镜并补 4 个 `focusOn` 测试，边界参数防护；② JSON 文案称「完整恢复」但导入不含专注记录 → 已改为「归档星点、分类与专注记录；导入仅恢复星点与分类，专注记录不参与导入」并同步 `docs/plans/2026-12-23-s6-explore-export.md`。修复后主 Agent 实跑三命令与真机复验，**第 2 轮只读复审 PASS（0 Blocker）**（审查者未自行复跑/操作设备）；复审遗留 Minor 见下。
-- **Known Issues / Constraints（带入 S6 Gate 2；不阻塞）**：
-  - 真机未跑/`MANUAL_PENDING`：API 34+ 平台分支（当前设备仅 Android 13，`NOT_RUN`）；导入 `OVERWRITE_EXISTING` / `REGENERATE_IDS` 仅单测覆盖，未真机逐项验看；旋转/进程重建后的 SAF 回调与筛选/折叠/巡天状态恢复仅单测/代码检查，未真机验证；`assembleRelease` 未运行。
-  - 复审遗留 Minor：`StarTimelapseScreen` 返回文案「返回星点列表」实际回 L0；导出页返回图标 desc「返回星图」实际回设置页；列表/导入页 UI 状态用 `remember` 旋转易失；Markdown 对 `#/^` target/行首列表符/id/colorHex 反引号转义不全；「隐藏已落地」与「已落地」可同时选致永空。均为非阻塞项。
-  - S5 迁移遗留：S4 `QuickCaptureActivity` 导出权限、sanitizer 2000 口径、landing `motionTimeNanos=0`、`assembleRelease`/map `+` 回归等原样保留（本轮未扩大范围）。
-- **Next Exact Step**：等人类对 **S6 Gate 2** 验收；验收前不进入 S7（Ktor CIO/LAN/PIN），也不顺手处理上列非阻塞 Minor。
+- **Current State**：`main`；在 `71886ae` 之上已提交本轮 S7 Gate 2 收口修复与文档（`git log -1`）；**S1a–S6 已通过 Gate 2；S7 已实现、真机复验通过、只读复审 PASS（0 Blocker），现停在 S7 Gate 2 等人类验收**；未进入 S8。
+- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`；S5 `7adb006`+`a7be4e5`；S6 `9d47b6e`（均 Gate 2 PASS）。
+- **S7 已提交范围**：`714e213`（Ktor CIO 内嵌 LAN 服务/前台服务/一次性 PIN/Cookie/Host-Origin-Referer/CSP/静态白名单/SSE Hub/Room 乐观锁）；`71886ae`（离线 Web 工作台三栏 UI、360dp 抽屉、设置入口与状态卡片）。
+- **S7 Gate 2 收口修复（本轮提交）**：
+  - `LanStarMutationService.kt`：多字段单次 PATCH 的 Room 写入合并为一次 `starDao.update(updated)`，`version = current.version + 1` 仅 +1，`landedAt` 保持原 CASE 语义，父星/删除/重燃守卫不动；补 `RoomLanStarStoreTest.kt` 4 测。
+  - `LanHttpServer.kt`：`readBoundedBody` 不再等 EOF（keep-alive 浏览器登录卡住根因）；无 `Content-Length` → 411、>128KiB → 413、读体超时 5s → 408；补 `LanHttpBodyReadTest.kt` 3 测（真实 CIO 回环 socket）。
+  - `style.css` / `app.js`：全局 `tnum`；离线「重连中」文字与状态点转 danger；≤960 窄屏顶栏精简；登录/登出异常恢复按钮与回到 PIN 视图。
+- **Tests（纯 JVM；累计新增）**：S6 导出/导入/列表/回放/视口测试 34 项；S7 `LanSecurityTest`、`LanNetworkResolverTest`、`LanPortBinderTest`、`LanStarMutationServiceTest`、`RoomLanStarStoreTest`(4)、`LanHttpBodyReadTest`(3)。
+- **Verification（2026-12-24，`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
+  - `./gradlew.bat testDebugUnitTest assembleDebug lintDebug --console=plain --no-daemon` → **BUILD SUCCESSFUL in 2m16s**；`testDebugUnitTest` **42 suites / 261 tests / 0 failures / 0 errors / 0 skipped**；`assembleDebug` 通过（APK 17,030,115 bytes，UP-TO-DATE）；`lintDebug` **0 error / 3 warning**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
+  - `node --check app/src/main/assets/web/app.js`、`git diff --check` 通过。
+- **真机烟雾（vivo V2279A `10AD5N2B0Z000SS`，Android 13/API33/360dp；安装 `installDebug`）**：
+  - 只读/未授权：`/api/health` 200 带安全头；无 Cookie `/api/snapshot` 401；错 Host 403 `INVALID_HOST`；错/缺 Origin 403 `INVALID_ORIGIN`；静态 `/`、`/style.css`、`/app.js` 200 带 CSP + `no-store`；路径穿越 404。
+  - 登录：一次性 6 位 PIN，`login` 响应无 Cookie 值/无 token；Set-Cookie `HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`；PIN 用后重放 401。
+  - HTTP 写入：`POST /api/stars` RAW → v1；两字段 PATCH → v2（单次 +1，`updatedAt/lastInteractedAt` 前进）；过期 `expectedVersion=1` → **409 `VERSION_CONFLICT`**，含 `actualVersion=2` 与最新 `serverSnapshot`（v2、正文/时间戳一致），随后 GET 未被部分写入。
+  - 浏览器：vivo 浏览器真实打开 `http://10.198.206.102:8765`，PIN 解锁后加载工作台；360dp 抽屉显示列表/搜索/新建；选中星点 → 编辑追加 `UI` → 保存 → 页面 `base v3`、`已保存 v3`，DB 核对 v3 与时间戳推进。
+  - PIN 重置/SSE：设置页重置（gen3→gen4）立即吊销旧 Cookie（旧会话 GET 401）并断开活跃 SSE（拿到 EOF/chunk `0`）；新 PIN 立即可登录；停止服务后 `LanServerService` 不存在、8765 无 LISTEN；logcat 无 FATAL/ANR。
+  - 测毕 `pm clear` 恢复：DB 0 stars / 0 categories / 0 focus_sessions，`shared_prefs` 空，`POST_NOTIFICATIONS` 已收回；`airplane_mode_on=0`、`zen_mode=0`、旋转 1/0、`screen_brightness_mode=1`、`lock=NONE`、8765 无监听。
+- **Review（plan-reviewer，只读）**：第 1 轮对 `71886ae` **PASS（0 Blocker）**；本轮 delta 复审 **PASS（0 Blocker）**，确认合并写只 +1、请求体读取修复与测试、Web 收口有效。审查者未自行复跑 Gradle/真机；上述三命令与真机证据均由主 Agent 实跑。
+- **Known Issues / Constraints（带入 S7 Gate 2；均非阻塞）**：
+  - `NOT_RUN`：真机仅 Android 13/API33，API 34+ 前台服务类型/通知/后台限制未实测；`assembleRelease` / R8 keep 未运行，发布混淆前需核验 Ktor CIO 引擎与 LAN 服务/反射 keep 规则；桌面 1280px 三栏视觉未用实体桌面浏览器实测（PC 无法直连手机热点 WiFi；仅静态 CSS 复核 + 手机浏览器 360dp 抽屉实测）；SSE 长跑（15s 心跳）、断线重连/离线 UI、慢客户端/多客户端压力未真机长期验证；离线/主题/冲突 UI 未逐项点测。
+  - 复审 Minor：并发第二个 `ACTION_START` 与 `isShuttingDown` 非 `@Volatile` 的残留风险；`showPinView` 不清草稿/冲突/选中态；保存/重燃/删除/新建/bootstrap 缺 try-catch；登录 catch 包住快照/SSE（已消费 PIN 后同步失败需刷新重试）；SSE `send` 无写超时；`readBoundedBody` 未显式拒绝负 Content-Length 且 chunked 一律 411；静态白名单/CSP/停止同步吊销/SSE 踢出缺自动化测试；≤960 隐藏锁定入口（窄窗可选后续放入抽屉）。旧 S4–S6 迁移 Minor 仍未扩大处理。
+- **Next Exact Step**：等待人类对 **S7 Gate 2** 验收；通过前不进入 S8、不改上列 Minor；下一轮指令到达后先读本文件与 `docs/plans/2026-12-23-s6-explore-export.md`、`s7.md`。

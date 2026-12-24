@@ -60,6 +60,7 @@
   function setSseStatus(online, label) {
     var dot = byId('sse-dot');
     dot.classList.toggle('is-offline', !online);
+    byId('sync-pill').classList.toggle('is-offline', !online);
     byId('sse-label').textContent = label;
   }
 
@@ -678,24 +679,32 @@
       var pin = byId('pin-input').value.trim();
       var submitBtn = byId('pin-submit');
       submitBtn.disabled = true;
-      var res = await apiFetch('/api/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ pin: pin }),
-      });
-      submitBtn.disabled = false;
-      if (!res.ok) {
-        var msg = (res.data && res.data.message) ? res.data.message : 'PIN 校验失败';
-        showPinView(msg);
-        return;
+      try {
+        var res = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ pin: pin }),
+        });
+        if (!res.ok) {
+          var msg = (res.data && res.data.message) ? res.data.message : 'PIN 校验失败';
+          showPinView(msg);
+          return;
+        }
+        showWorkbench();
+        await loadSnapshot(false);
+        connectSse();
+      } catch (err) {
+        showPinView('无法连接局域网工作台，请确认手机端服务仍在运行');
+      } finally {
+        submitBtn.disabled = false;
       }
-      showWorkbench();
-      await loadSnapshot(false);
-      connectSse();
     });
 
     byId('btn-logout').addEventListener('click', async function () {
-      await apiFetch('/api/auth/logout', { method: 'POST', body: '{}' });
-      showPinView('');
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST', body: '{}' });
+      } finally {
+        showPinView('');
+      }
     });
 
     byId('btn-toggle-left').addEventListener('click', function () {
