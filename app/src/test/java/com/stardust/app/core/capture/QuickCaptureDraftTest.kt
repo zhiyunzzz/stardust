@@ -30,7 +30,7 @@ class QuickCaptureDraftTest {
 
     @Test
     fun errorMessages_areShortChineseCopy() {
-        assertEquals("先写下一句星屑", QuickCaptureRules.errorMessage(QuickCaptureError.EMPTY_CONTENT))
+        assertEquals("先写下一句星记", QuickCaptureRules.errorMessage(QuickCaptureError.EMPTY_CONTENT))
         assertEquals("正文最多 2000 字", QuickCaptureRules.errorMessage(QuickCaptureError.TOO_LONG))
     }
 

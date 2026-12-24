@@ -1,4 +1,4 @@
-# PROGRESS
+# PROGRESS — 星记（Stardust）
 
 - **Current State**：`main`；在 `71886ae` 之上已提交本轮 S7 Gate 2 收口修复与文档（`git log -1`）；**S1a–S6 已通过 Gate 2；S7 已实现、真机复验通过、只读复审 PASS（0 Blocker），现停在 S7 Gate 2 等人类验收**；未进入 S8。
 - **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`；S5 `7adb006`+`a7be4e5`；S6 `9d47b6e`（均 Gate 2 PASS）。

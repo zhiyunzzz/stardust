@@ -34,7 +34,7 @@ object QuickCaptureRules {
     }
 
     fun errorMessage(error: QuickCaptureError): String = when (error) {
-        QuickCaptureError.EMPTY_CONTENT -> "先写下一句星屑"
+        QuickCaptureError.EMPTY_CONTENT -> "先写下一句星记"
         QuickCaptureError.TOO_LONG -> "正文最多 $MAX_CONTENT_LENGTH 字"
     }
 }

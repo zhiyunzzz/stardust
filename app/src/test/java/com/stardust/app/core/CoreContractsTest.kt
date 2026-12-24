@@ -67,7 +67,7 @@ class CoreContractsTest {
         val artifact = ExportArtifact(
             format = ExportFormat.MARKDOWN,
             fileName = "stardust.md",
-            content = "# 星屑",
+            content = "# 星记",
         )
         assertEquals("text/markdown", artifact.mimeType)
         val request = ExportRequest(

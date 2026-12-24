@@ -266,9 +266,9 @@ internal fun FocusPreflightScreen(
                 status = if (dndAccessGranted) "已授权" else "未授权",
                 statusDanger = !dndAccessGranted,
                 description = if (dndAccessGranted) {
-                    "开始时记录当前勿扰状态，结束时只恢复由星屑改动的部分。"
+                    "开始时记录当前勿扰状态，结束时只恢复由星记改动的部分。"
                 } else {
-                    "未授权也能专注；开启权限后，星屑会在专注期间接管勿扰。"
+                    "未授权也能专注；开启权限后，星记会在专注期间接管勿扰。"
                 },
                 actionLabel = if (dndAccessGranted) "管理勿扰权限" else "去授权",
                 onAction = onOpenDndSettings,
@@ -669,7 +669,7 @@ internal fun FocusSummaryScreen(
                         color = colors.dangerText,
                     )
                     Text(
-                        text = "星屑会保留原始快照；请在勿扰访问设置中重新授权后返回，或按下方提示处理。",
+                        text = "星记会保留原始快照；请在勿扰访问设置中重新授权后返回，或按下方提示处理。",
                         style = StardustType.bodyCompact,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),

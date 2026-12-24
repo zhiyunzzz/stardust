@@ -16,14 +16,14 @@ class MarkdownExportAdapter : CreationExportAdapter {
         val rows = ExportTree.orderedRows(request.stars)
         val text = buildString {
             append("---\n")
-            append("title: ").append(ExportText.yamlString("星屑 · 星座大纲")).append('\n')
+            append("title: ").append(ExportText.yamlString("星记 · 星座大纲")).append('\n')
             append("schema: ").append(ExportText.yamlString("stardust.markdown.v1")).append('\n')
             append("exported_at: ").append(ExportText.yamlString(ExportText.formatUtc(request.generatedAtMillis))).append('\n')
             append("exported_at_ms: ").append(request.generatedAtMillis).append('\n')
             append("star_count: ").append(request.stars.size).append('\n')
             append("category_count: ").append(request.categories.size).append('\n')
             append("---\n\n")
-            append("# 星屑 · 星座大纲\n\n")
+            append("# 星记 · 星座大纲\n\n")
             append("> 每一行是一颗星点，缩进表示父子层级；[[短标题]] 为双向链接锚点。\n\n")
             if (rows.isEmpty()) {
                 append("_这份星图中还没有星点。_\n")
@@ -96,7 +96,7 @@ class OfflineHtmlExportAdapter : CreationExportAdapter {
             append("<meta charset=\"utf-8\">\n")
             append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
             append("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n")
-            append("<title>星屑 · 离线星图快照</title>\n")
+            append("<title>星记 · 离线星图快照</title>\n")
             append("<style>\n")
             append(":root{color-scheme:dark}*{box-sizing:border-box}")
             append("body{margin:0;background:#07080B;color:#E8EAEE;font:15px/1.65 -apple-system,'Segoe UI','Noto Sans SC','Microsoft YaHei',sans-serif;padding:28px 18px 56px}")
@@ -114,7 +114,7 @@ class OfflineHtmlExportAdapter : CreationExportAdapter {
             append(".empty{color:#758196;border:1px dashed rgba(255,255,255,.12);border-radius:10px;padding:24px;text-align:center}")
             append("footer{margin-top:28px;padding-top:16px;border-top:1px solid rgba(255,255,255,.07);font-size:12px;color:#758196}")
             append("</style>\n</head>\n<body>\n<main>\n<header>\n")
-            append("<h1>星屑 · 离线星图快照</h1>\n")
+            append("<h1>星记 · 离线星图快照</h1>\n")
             append("<p>离线只读备份，不加载脚本、远程字体或外部资源。</p>\n")
             append("<p class=\"meta\">导出于 ").append(ExportText.escapeHtml(ExportText.formatUtc(request.generatedAtMillis)))
             append(" · ").append(request.stars.size).append(" 颗星 · ").append(request.categories.size).append(" 个分类</p>\n")
@@ -169,7 +169,7 @@ class OfflineHtmlExportAdapter : CreationExportAdapter {
                 repeat(previousDepth) { append("</ul></li>\n") }
                 append("</ul>\n")
             }
-            append("<footer>星屑 Stardust · schema v").append(StardustBackupSchema.VERSION).append("</footer>\n")
+            append("<footer>星记 Stardust · schema v").append(StardustBackupSchema.VERSION).append("</footer>\n")
             append("</main>\n</body>\n</html>\n")
         }
         return ExportArtifact(format, "stardust-snapshot.html", html)

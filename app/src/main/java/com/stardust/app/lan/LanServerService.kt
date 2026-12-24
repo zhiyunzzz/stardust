@@ -150,7 +150,7 @@ class LanServerService : Service() {
             false
         } catch (e: Throwable) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
-                controller.reportError("当前后台限制不允许启动局域网服务，请回到星屑前台重试")
+                controller.reportError("当前后台限制不允许启动局域网服务，请回到星记前台重试")
                 stopSelf(startId)
                 false
             } else {
@@ -292,7 +292,7 @@ class LanServerService : Service() {
             } catch (e: Throwable) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
                     (context.applicationContext as? StardustApp)?.container?.lanServerController
-                        ?.reportError("当前后台限制不允许启动局域网服务，请回到星屑前台重试")
+                        ?.reportError("当前后台限制不允许启动局域网服务，请回到星记前台重试")
                     false
                 } else {
                     throw e

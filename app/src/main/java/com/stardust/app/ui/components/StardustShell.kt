@@ -57,7 +57,7 @@ fun StardustTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "星屑",
+                text = "星记",
                 style = StardustType.brandWordmark,
                 color = colors.textPrimary,
             )
@@ -87,7 +87,7 @@ fun StardustTopBar(
                 )
                 StardustIconButton(
                     icon = StardustIcons.Search,
-                    contentDescription = "搜索星屑",
+                    contentDescription = "搜索星记",
                     onClick = onSearch,
                     tint = colors.textSecondary,
                 )

@@ -102,7 +102,7 @@ fun StardustSettingsScreen(
             Spacer(Modifier.padding(start = 4.dp))
             Text(text = "设置", style = StardustType.pageTitle, color = colors.textPrimary)
             Spacer(Modifier.weight(1f))
-            Text(text = "星屑 0.1", style = StardustType.numericMeta, color = colors.textMuted)
+            Text(text = "星记 0.1", style = StardustType.numericMeta, color = colors.textMuted)
         }
         HorizontalDivider(thickness = stardustHairline(), color = colors.hairline)
         Column(
@@ -400,7 +400,7 @@ private val SETTINGS_SECTIONS = listOf(
     SettingsSection(
         "诊断与关于",
         listOf(
-            SettingsRow("版本信息", "星屑 0.1 · 已显示", live = true),
+            SettingsRow("版本信息", "星记 0.1 · 已显示", live = true),
             SettingsRow("诊断日志", "计划 · S7 之后"),
         ),
     ),

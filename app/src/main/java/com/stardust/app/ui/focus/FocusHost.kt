@@ -372,7 +372,7 @@ private fun FocusEscapeConfirmOverlay(
                 modifier = Modifier.padding(top = 8.dp),
             )
             Text(
-                text = "结束后会恢复由星屑接管的勿扰状态，并停止本次锁机专注。飞行模式需要你手动关闭。",
+                text = "结束后会恢复由星记接管的勿扰状态，并停止本次锁机专注。飞行模式需要你手动关闭。",
                 style = StardustType.bodyCompact,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(top = 8.dp, bottom = 18.dp),
