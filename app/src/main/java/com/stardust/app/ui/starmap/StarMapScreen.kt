@@ -1,8 +1,5 @@
 package com.stardust.app.ui.starmap
 
-import android.content.Context
-import android.os.PowerManager
-import android.provider.Settings
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -41,7 +38,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
@@ -52,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stardust.app.AppContainer
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.time.AppClock
+import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.FocusSessionEntity
 import com.stardust.app.data.local.entity.StarEntity
@@ -111,9 +108,8 @@ fun StarMapRoute(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val focusState by container.focusController.state.collectAsStateWithLifecycle()
 
-    val context = LocalContext.current
     var nowMillis by remember { mutableLongStateOf(container.clock.nowMillis()) }
-    var motionEnabled by remember { mutableStateOf(isStarMapMotionEnabled(context)) }
+    val systemMode = rememberStarfieldSystemMode()
     val snapshot = remember(stars, nowMillis, applyDimming) {
         StarRenderSnapshot.build(
             stars = stars,
@@ -123,11 +119,10 @@ fun StarMapRoute(
         )
     }
 
-    // ON_RESUME catches clock changes and power/animation setting changes made
-    // while the process was backgrounded.
+    // ON_RESUME catches clock changes made while the process was backgrounded;
+    // system motion/power changes are observed live by rememberStarfieldSystemMode.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         nowMillis = container.clock.nowMillis()
-        motionEnabled = isStarMapMotionEnabled(context)
     }
 
     // Sleep exactly until the next RAW leaf crosses the strict-30-day boundary,
@@ -150,8 +145,7 @@ fun StarMapRoute(
             snapshot = snapshot,
             stars = stars,
             categories = categories,
-            motionTimeNanos = rememberStarMapMotionTicks(motionEnabled),
-            motionEnabled = motionEnabled,
+            systemMode = systemMode,
             starRepository = container.starRepository,
             categoryRepository = container.categoryRepository,
             focusSessions = focusSessions,
@@ -169,47 +163,6 @@ fun StarMapRoute(
 }
 
 /**
- * Drives the ambient motion clock (RAW breathing, INCUBATING orbit, dust) at
- * display refresh rate only while the device allows animations; otherwise the
- * map freezes at time 0 and stays a static, low-power drawing.
- */
-@Composable
-internal fun rememberStarMapMotionTicks(
-    motionEnabled: Boolean,
-): androidx.compose.runtime.State<Long> {
-    val motionTimeNanos = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(motionEnabled) {
-        if (!motionEnabled) {
-            motionTimeNanos.longValue = 0L
-            return@LaunchedEffect
-        }
-        // Start from zero at the first animated frame: the animation reads
-        // elapsed nanos (not absolute uptime), so Float seconds stay precise
-        // even after long device uptimes.
-        val startNanos = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { frameNanos ->
-                motionTimeNanos.longValue = (frameNanos - startNanos).coerceAtLeast(0L)
-            }
-        }
-    }
-    return motionTimeNanos
-}
-
-private fun isStarMapMotionEnabled(context: Context): Boolean {
-    val animatorScale = Settings.Global.getFloat(
-        context.contentResolver,
-        Settings.Global.ANIMATOR_DURATION_SCALE,
-        1f,
-    )
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    return StarMapBackdrop.shouldAnimate(
-        animatorDurationScale = animatorScale,
-        powerSaveMode = powerManager?.isPowerSaveMode == true,
-    )
-}
-
-/**
  * L0 star-map shell: top bar (<= 4 icons), the Canvas, the quiet empty hint,
  * the centred glass "+" placeholder, the context-only Fit All button, and the
  * S2b selection / detail / outline / naming / three-way delete overlays.
@@ -219,8 +172,7 @@ internal fun StarMapScreen(
     snapshot: StarRenderSnapshot,
     stars: List<StarEntity>,
     categories: List<CategoryEntity>,
-    motionTimeNanos: androidx.compose.runtime.State<Long>,
-    motionEnabled: Boolean,
+    systemMode: StarfieldSystemMode,
     starRepository: StarRepository,
     categoryRepository: CategoryRepository,
     focusSessions: List<FocusSessionEntity>,
@@ -264,14 +216,18 @@ internal fun StarMapScreen(
     // composition that learns the canvas size, so there is no identity-camera
     // flash. Once the user pans/zooms, the camera is pinned to [userViewport]
     // and a DB edit must not yank a panned map.
-    var userViewport by remember { mutableStateOf<StarMapViewport?>(null) }
-    val viewport = userViewport ?: defaultViewport
+    // Keep the camera in a State object instead of reading its value here:
+    // pan frames must redraw the canvas without recomposing the whole screen.
+    val userViewport = remember { mutableStateOf<StarMapViewport?>(null) }
+    val viewportState = remember(userViewport, defaultViewport) {
+        derivedStateOf { userViewport.value ?: defaultViewport }
+    }
 
     // If the content bounds shrink while the user is panned (e.g. stars are
     // deleted), re-apply the 48dp visibility guard so the camera cannot be left
     // staring at empty space.
     LaunchedEffect(contentBounds, viewportRect, keepVisiblePx) {
-        val current = userViewport ?: return@LaunchedEffect
+        val current = userViewport.value ?: return@LaunchedEffect
         val scale = StarMapViewportPolicy.clampScale(current.scale)
         val offset = StarMapViewportPolicy.clampOffset(
             offset = current.offset,
@@ -281,13 +237,13 @@ internal fun StarMapScreen(
             keepVisiblePx = keepVisiblePx,
         )
         if (scale != current.scale || offset != current.offset) {
-            userViewport = StarMapViewport(offset = offset, scale = scale)
+            userViewport.value = StarMapViewport(offset = offset, scale = scale)
         }
     }
 
     // Gesture callbacks are recreated once; rememberUpdatedState keeps them
     // reading the latest camera / bounds / snapshot without restarting pointerInput.
-    val currentViewport by rememberUpdatedState(viewport)
+    val currentViewportState by rememberUpdatedState(viewportState)
     val currentContentBounds by rememberUpdatedState(contentBounds)
     val currentViewportRect by rememberUpdatedState(viewportRect)
     val currentKeepVisiblePx by rememberUpdatedState(keepVisiblePx)
@@ -309,7 +265,6 @@ internal fun StarMapScreen(
     var dragState by remember { mutableStateOf<StarDragState?>(null) }
     var quickCaptureOpen by remember { mutableStateOf(false) }
     var categoryManagementOpen by remember { mutableStateOf(false) }
-    var landingEffect by remember { mutableStateOf<StarLandingEffect?>(null) }
     var debugBusy by remember { mutableStateOf(false) }
     var debugMessage by remember { mutableStateOf<String?>(null) }
 
@@ -336,20 +291,6 @@ internal fun StarMapScreen(
         delay(4_000L)
         if (undoPosition == pending) undoPosition = null
     }
-    LaunchedEffect(landingEffect, motionEnabled) {
-        val effect = landingEffect ?: return@LaunchedEffect
-        if (!motionEnabled) {
-            delay(360L)
-            if (landingEffect == effect) landingEffect = null
-            return@LaunchedEffect
-        }
-        while (true) {
-            withFrameNanos { }
-            val elapsed = StarLandingTimeline.elapsedMs(motionTimeNanos.value, effect.startedAtNanos)
-            if (StarLandingTimeline.isFinished(elapsed)) break
-        }
-        if (landingEffect == effect) landingEffect = null
-    }
     BackHandler(
         enabled = !settingsOpen && !exportImportOpen && !explorerOpen && !timelapseOpen &&
             outlineRootId == null && selectedId != null && detailStarId == null,
@@ -357,44 +298,27 @@ internal fun StarMapScreen(
         selectedId = null
     }
 
-    val fitAllVisible = StarMapViewportPolicy.isFitAllVisible(
-        isEmpty = snapshot.isEmpty,
-        viewport = viewport,
-        defaultViewport = defaultViewport,
-    )
+    val fitAllVisible by remember(snapshot.isEmpty, defaultViewport, userViewport) {
+        derivedStateOf {
+            StarMapViewportPolicy.isFitAllVisible(
+                isEmpty = snapshot.isEmpty,
+                viewport = userViewport.value ?: defaultViewport,
+                defaultViewport = defaultViewport,
+            )
+        }
+    }
     val fitAllAlpha by animateFloatAsState(
         targetValue = if (fitAllVisible) 1f else 0f,
         animationSpec = tween(durationMillis = 180),
         label = "fitAllAlpha",
     )
-    // Visual centre of the 76dp glass "+" (20dp lift + half height) in canvas
-    // pixels: the particle arc for a new star starts from this point.
-    val addButtonCenterBottomPx = with(density) { 58.dp.toPx() }
-    val landingOrigin = remember(canvasSize, navBarBottomPx, addButtonCenterBottomPx) {
-        if (canvasSize.width <= 0 || canvasSize.height <= 0) {
-            null
-        } else {
-            Offset(
-                x = canvasSize.width / 2f,
-                y = (canvasSize.height - navBarBottomPx - addButtonCenterBottomPx).coerceAtLeast(0f),
-            )
-        }
-    }
-
-    // S4 external entry landing: QuickCaptureActivity / ShareReceiver hand the
-    // new star id via MainActivity's intent. Wait until both the Room flow has
-    // the row and the canvas origin is measured, then play the same arc as an
-    // in-map save and clear the one-shot pending id.
-    LaunchedEffect(pendingLandingStarId, snapshot, landingOrigin) {
+    // S4 external entry hand-off: wait until the Room flow has the row, then
+    // clear the one-shot id. S8a replaces the landing arc with flat geometry.
+    LaunchedEffect(pendingLandingStarId, snapshot) {
         val starId = pendingLandingStarId ?: return@LaunchedEffect
-        if (landingOrigin == null || snapshot.byId[starId] == null) return@LaunchedEffect
+        if (snapshot.byId[starId] == null) return@LaunchedEffect
         onPendingLandingConsumed()
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        landingEffect = StarLandingEffect(
-            starId = starId,
-            startedAtNanos = motionTimeNanos.value,
-            kind = StarLandingKind.NEW_STAR,
-        )
     }
 
     val undoLabel = when {
@@ -448,7 +372,7 @@ internal fun StarMapScreen(
                             }.getOrNull()
                             debugBusy = false
                             if (seeded != null) {
-                                userViewport = null
+                                userViewport.value = null
                                 selectedId = null
                                 detailStarId = null
                                 outlineRootId = null
@@ -475,7 +399,7 @@ internal fun StarMapScreen(
                             }.getOrNull()
                             debugBusy = false
                             if (cleared != null) {
-                                userViewport = null
+                                userViewport.value = null
                                 selectedId = null
                                 detailStarId = null
                                 outlineRootId = null
@@ -498,10 +422,10 @@ internal fun StarMapScreen(
                 onBack = { explorerOpen = false },
                 onOpenStar = { id ->
                     snapshot.nodes.firstOrNull { it.id == id }?.let { node ->
-                        userViewport = StarMapViewportPolicy.focusOn(
+                        userViewport.value = StarMapViewportPolicy.focusOn(
                             node = node,
                             densityPx = density.density,
-                            current = viewport,
+                            current = currentViewportState.value,
                             contentBounds = contentBounds,
                             viewportRect = viewportRect,
                             keepVisiblePx = keepVisiblePx,
@@ -521,6 +445,7 @@ internal fun StarMapScreen(
             StarTimelapseScreen(
                 stars = stars,
                 categories = categories,
+                systemMode = systemMode,
                 onBack = { timelapseOpen = false },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -561,21 +486,19 @@ internal fun StarMapScreen(
                     StarMapCanvas(
                         snapshot = snapshot,
                         categories = categories,
-                        viewport = viewport,
+                        viewport = defaultViewport,
+                        viewportState = viewportState,
                         canvasSize = canvasSize,
-                        motionTimeNanos = motionTimeNanos,
-                        motionEnabled = motionEnabled,
+                        systemMode = systemMode,
                         selectedBranchIds = selectedBranchIds,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
-                        landingEffect = landingEffect,
-                        landingOrigin = landingOrigin,
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(Unit) {
                                 detectTransformGestures { centroid, pan, zoom, _ ->
-                                    userViewport = StarMapViewportPolicy.transform(
-                                        viewport = currentViewport,
+                                    userViewport.value = StarMapViewportPolicy.transform(
+                                        viewport = currentViewportState.value,
                                         pan = pan,
                                         zoom = zoom,
                                         centroid = centroid,
@@ -590,7 +513,7 @@ internal fun StarMapScreen(
                                     onTap = { tap ->
                                         val hit = currentSnapshot.hitTestStar(
                                             screenPoint = tap,
-                                            viewport = currentViewport,
+                                            viewport = currentViewportState.value,
                                             densityPx = currentDensityPx,
                                         )
                                         if (hit != null) {
@@ -602,7 +525,7 @@ internal fun StarMapScreen(
                                         }
                                     },
                                     onDoubleTap = {
-                                        userViewport = null
+                                        userViewport.value = null
                                         selectedId = null
                                         detailStarId = null
                                     },
@@ -615,7 +538,7 @@ internal fun StarMapScreen(
                                     onDragStart = { start ->
                                         val hit = currentSnapshot.hitTestStar(
                                             screenPoint = start,
-                                            viewport = currentViewport,
+                                            viewport = currentViewportState.value,
                                             densityPx = currentDensityPx,
                                         )
                                         val node = hit?.let { currentSnapshot.byId[it] }
@@ -634,7 +557,7 @@ internal fun StarMapScreen(
                                         change.consume()
                                         accumulated += StarMapViewportPolicy.dragWorldDelta(
                                             screenDelta = dragAmount,
-                                            scale = currentViewport.scale,
+                                            scale = currentViewportState.value.scale,
                                         )
                                         dragState = current.copy(
                                             currentWorld = startWorld + accumulated,
@@ -703,7 +626,7 @@ internal fun StarMapScreen(
                             StardustIconButton(
                                 icon = StardustIcons.FitAll,
                                 contentDescription = "适应全部星点",
-                                onClick = { userViewport = null },
+                                onClick = { userViewport.value = null },
                                 tint = colors.textSecondary,
                             )
                         }
@@ -800,13 +723,7 @@ internal fun StarMapScreen(
                         }
                     },
                     onReignited = {
-                        val id = detailStar.id
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        landingEffect = StarLandingEffect(
-                            starId = id,
-                            startedAtNanos = motionTimeNanos.value,
-                            kind = StarLandingKind.REIGNITE,
-                        )
                     },
                 )
             }
@@ -865,21 +782,16 @@ internal fun StarMapScreen(
                     categoryRepository = categoryRepository,
                     clock = clock,
                     onDismiss = { quickCaptureOpen = false },
-                    onSaved = { saved ->
+                    onSaved = { _ ->
                         quickCaptureOpen = false
                         undoDelete = null
                         undoPosition = null
                         // Don't preselect from the pre-insert snapshot: the
                         // selection guard runs before the new row arrives.
-                        // The landing glow is the creation feedback instead.
+                        // The haptic tick and the new flat star are the feedback.
                         selectedId = null
                         detailStarId = null
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        landingEffect = StarLandingEffect(
-                            starId = saved.id,
-                            startedAtNanos = motionTimeNanos.value,
-                            kind = StarLandingKind.NEW_STAR,
-                        )
                     },
                 )
             }
@@ -890,8 +802,7 @@ internal fun StarMapScreen(
                     state = focusState,
                     snapshot = snapshot,
                     categories = categories,
-                    motionTimeNanos = motionTimeNanos.value,
-                    motionEnabled = motionEnabled,
+                    systemMode = systemMode,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

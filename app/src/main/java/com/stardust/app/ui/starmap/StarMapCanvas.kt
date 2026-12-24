@@ -1,5 +1,6 @@
 package com.stardust.app.ui.starmap
 
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -8,43 +9,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.stardust.app.core.theme.StarGlyphShape
+import com.stardust.app.core.theme.StarLinePattern
+import com.stardust.app.core.theme.StarfieldMath
+import com.stardust.app.core.theme.StarfieldParams
 import com.stardust.app.data.local.entity.CategoryEntity
-import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.ui.theme.NightVisionPalette
-import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
-import com.stardust.app.ui.theme.StarSpectrum
-import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.sin
 
 /**
- * The S2a star-map Canvas.
+ * S8a single star-map renderer used by the star map, focus stage and timelapse.
  *
- * Draw order: fixed-screen background dust → static/dynamic celestial rulers
- * → world-space edges → three-layer stars (RAW / INCUBATING / LANDED) →
- * screen-space constellation labels. The world pass uses exactly
- * `translate(offset) → scale(scale, scale, pivot = Offset.Zero)`.
+ * Draw order: L0 grain + L1 dark stars (fixed-screen, parallax, zoom-damped)
+ * → celestial rulers → world-space links → flat maturity glyphs → labels.
+ * The world pass uses exactly `translate(offset) → scale(scale, pivot = Zero)`;
+ * world coordinates are physical px. No halo, breathing, orbit particles,
+ * near-white cores, dust or landing light effects are drawn here.
  *
- * All heavy data (scene, radial-gradient brushes, tick lists, dash effect) is
- * computed in composition and remembered; the draw lambda performs only
- * leaf-level drawing and never recurses over the tree.
+ * Resources, the scene and dash effects are created in composition and cached
+ * by configuration. The draw lambda only issues leaf draw calls and never
+ * builds a scene, brush, path or particle list.
  */
 @Composable
 internal fun StarMapCanvas(
@@ -52,31 +56,56 @@ internal fun StarMapCanvas(
     categories: List<CategoryEntity>,
     viewport: StarMapViewport,
     canvasSize: IntSize,
-    motionTimeNanos: State<Long>,
-    motionEnabled: Boolean,
     modifier: Modifier = Modifier,
     selectedBranchIds: Set<String> = emptySet(),
     draggingId: String? = null,
     dragWorld: Offset? = null,
-    landingEffect: StarLandingEffect? = null,
-    landingOrigin: Offset? = null,
     nightVisionStars: Boolean = false,
+    systemMode: StarfieldSystemMode,
+    starfieldParams: StarfieldParams = StarfieldParams.Default,
+    viewportState: State<StarMapViewport>? = null,
 ) {
+    // Live gesture surfaces pass a State so only this canvas invalidates on
+    // pan; static callers (focus stage / replay) keep the plain viewport.
+    val camera = viewportState?.value ?: viewport
     val colors = StardustTheme.colors
-    val scenePalette = if (nightVisionStars) NightVisionPalette else colors
+    val effectiveNightVision = nightVisionStars || colors.isNightVision
+    val scenePalette = if (effectiveNightVision) NightVisionPalette else colors
     val density = LocalDensity.current
     val densityPx = density.density
+    val tuning = remember(starfieldParams, systemMode, effectiveNightVision) {
+        StarfieldMath.tuning(
+            params = starfieldParams,
+            motionEnabled = systemMode.animatorEnabled,
+            powerSaveMode = systemMode.powerSaveMode,
+            nightVision = effectiveNightVision,
+        )
+    }
+    val resources = rememberStarfieldResources(densityPx, starfieldParams, tuning)
     val textMeasurer = rememberTextMeasurer(cacheSize = 48)
 
-    val scene = remember(snapshot, categories, scenePalette, densityPx) {
-        buildStarMapScene(snapshot = snapshot, categories = categories, palette = scenePalette, densityPx = densityPx)
+    val scene = remember(snapshot, categories, scenePalette, densityPx, starfieldParams) {
+        buildStarMapScene(
+            snapshot = snapshot,
+            categories = categories,
+            palette = scenePalette,
+            densityPx = densityPx,
+            params = starfieldParams,
+        )
     }
-    val dust = remember { StarMapBackdrop.generateStarDust() }
-    val labelStyle: TextStyle = remember(colors) {
-        StardustType.constellationLabel.copy(color = colors.textSecondary.copy(alpha = 0.58f))
+    val labelStyle: TextStyle = remember(scenePalette) {
+        StardustType.constellationLabel.copy(color = scenePalette.textSecondary.copy(alpha = 0.58f))
     }
-    val tickStyle: TextStyle = remember(colors) {
-        StardustType.celestialTick.copy(color = colors.tickMuted)
+    val tickStyle: TextStyle = remember(scenePalette) {
+        StardustType.celestialTick.copy(color = scenePalette.tickMuted)
+    }
+    // All ruler/constellation text is laid out here, keyed by style/palette and
+    // scene content. Pan and pinch frames only call drawText on these results.
+    val tickLayouts = remember(tickStyle, textMeasurer, densityPx) {
+        buildTickLayouts(textMeasurer, tickStyle)
+    }
+    val labelLayouts = remember(scene.labels, labelStyle, textMeasurer, densityPx) {
+        buildLabelLayouts(textMeasurer, labelStyle, scene.labels)
     }
 
     val viewportRect = remember(canvasSize) {
@@ -84,21 +113,82 @@ internal fun StarMapCanvas(
     }
     // Sparse at the default camera (whole-hour short labels), denser on zoom.
     val minMajorSpacingPx = with(density) { 72.dp.toPx() }
-    val raTicks = remember(viewport, viewportRect, densityPx, minMajorSpacingPx) {
-        StarMapTicks.visibleRaTicks(
-            viewport = viewport,
-            viewportRect = viewportRect,
-            densityPx = densityPx,
-            minMajorSpacingPx = minMajorSpacingPx,
-        )
+    val tickScale = camera.scale.takeIf { it > 0f && it.isFinite() } ?: 0f
+    val tickDensity = if (tickScale > 0f && densityPx > 0f && densityPx.isFinite()) densityPx else 0f
+
+    // Cache the visible ruler ticks by coarse camera windows instead of by the
+    // raw viewport. A slow pan crosses a window boundary only every few hours
+    // (RA) or 30 degrees (Dec), so pan frames reuse the same immutable lists.
+    var raWindowStart = 1
+    var raWindowEnd = 0
+    if (tickDensity > 0f && viewportRect.width > 0f) {
+        val worldLeft = (viewportRect.left - camera.offset.x) / tickScale
+        val worldRight = (viewportRect.right - camera.offset.x) / tickScale
+        val hourLeft = StarMapTicks.raHoursAt(worldLeft, tickDensity)
+        val hourRight = StarMapTicks.raHoursAt(worldRight, tickDensity)
+        if (hourLeft.isFinite() && hourRight.isFinite()) {
+            raWindowStart = floor(hourLeft / RA_TICK_WINDOW_HOURS).toInt() * RA_TICK_WINDOW_HOURS
+            raWindowEnd = ceil(hourRight / RA_TICK_WINDOW_HOURS).toInt() * RA_TICK_WINDOW_HOURS
+        }
     }
-    val decTicks = remember(viewport, viewportRect, densityPx, minMajorSpacingPx) {
-        StarMapTicks.visibleDecTicks(
-            viewport = viewport,
-            viewportRect = viewportRect,
-            densityPx = densityPx,
-            minMajorSpacingPx = minMajorSpacingPx,
-        )
+    val raTicks = remember(raWindowStart, raWindowEnd, tickScale, tickDensity) {
+        if (raWindowStart > raWindowEnd || tickScale <= 0f || tickDensity <= 0f) {
+            emptyList()
+        } else {
+            val windowWidthPx = (raWindowEnd - raWindowStart) *
+                StarMapTicks.DP_PER_RA_HOUR * tickDensity * tickScale
+            val firstWorldX = (raWindowStart - 12f) * StarMapTicks.DP_PER_RA_HOUR * tickDensity
+            StarMapTicks.visibleRaTicks(
+                viewport = StarMapViewport(
+                    offset = Offset(-firstWorldX * tickScale, 0f),
+                    scale = tickScale,
+                ),
+                viewportRect = Rect(0f, 0f, windowWidthPx.coerceAtLeast(1f), 1f),
+                densityPx = tickDensity,
+                minMajorSpacingPx = minMajorSpacingPx,
+            )
+        }
+    }
+
+    var decWindowStart = 6
+    var decWindowEnd = 0
+    if (tickDensity > 0f && viewportRect.height > 0f) {
+        val worldTop = (viewportRect.top - camera.offset.y) / tickScale
+        val worldBottom = (viewportRect.bottom - camera.offset.y) / tickScale
+        val topDeg = StarMapTicks.decDegreesAt(worldTop, tickDensity)
+        val bottomDeg = StarMapTicks.decDegreesAt(worldBottom, tickDensity)
+        if (topDeg.isFinite() && bottomDeg.isFinite()) {
+            val minDeg = maxOf(StarMapTicks.DEC_MIN_DEGREES.toFloat(), minOf(topDeg, bottomDeg))
+            val maxDeg = minOf(StarMapTicks.DEC_MAX_DEGREES.toFloat(), maxOf(topDeg, bottomDeg))
+            if (minDeg <= maxDeg) {
+                decWindowStart = (floor(minDeg / DEC_TICK_WINDOW_DEGREES).toInt() * DEC_TICK_WINDOW_DEGREES)
+                    .coerceAtLeast(StarMapTicks.DEC_MIN_DEGREES)
+                decWindowEnd = (ceil(maxDeg / DEC_TICK_WINDOW_DEGREES).toInt() * DEC_TICK_WINDOW_DEGREES)
+                    .coerceAtMost(StarMapTicks.DEC_MAX_DEGREES)
+            }
+        }
+    }
+    val decTicks = remember(decWindowStart, decWindowEnd, tickScale, tickDensity) {
+        if (decWindowStart > decWindowEnd || tickScale <= 0f || tickDensity <= 0f) {
+            emptyList()
+        } else {
+            val topWorldY = -(decWindowEnd / StarMapTicks.DEGREES_PER_DP) * tickDensity
+            val bottomWorldY = -(decWindowStart / StarMapTicks.DEGREES_PER_DP) * tickDensity
+            StarMapTicks.visibleDecTicks(
+                viewport = StarMapViewport(
+                    offset = Offset(0f, -topWorldY * tickScale),
+                    scale = tickScale,
+                ),
+                viewportRect = Rect(
+                    0f,
+                    0f,
+                    1f,
+                    ((bottomWorldY - topWorldY) * tickScale).coerceAtLeast(1f),
+                ),
+                densityPx = tickDensity,
+                minMajorSpacingPx = minMajorSpacingPx,
+            )
+        }
     }
 
     val hairlinePx = with(density) { 1f.toDp().toPx() }
@@ -106,44 +196,48 @@ internal fun StarMapCanvas(
     val minorTickLengthPx = with(density) { 5.dp.toPx() }
     val labelGapPx = with(density) { 4.dp.toPx() }
     val labelLiftPx = with(density) { 14.dp.toPx() }
-    val dashEffect = remember(densityPx) {
-        PathEffect.dashPathEffect(
-            intervals = floatArrayOf(2.5f * densityPx, 3.5f * densityPx),
-            phase = 0f,
+    val tickLines = remember(hairlinePx, scenePalette.tickMuted) {
+        TickLineBatch(hairlinePx, scenePalette.tickMuted)
+    }
+
+    val linkLineStyle = remember(starfieldParams.linkPattern, starfieldParams.linkWidthDp, densityPx) {
+        CachedLineStyles(
+            pattern = starfieldParams.linkPattern,
+            nominalWidthPx = max(starfieldParams.linkWidthDp * densityPx, 0.25f),
+        )
+    }
+    val orbitLineStyle = remember(starfieldParams.orbitPattern, starfieldParams.orbitWidthDp, densityPx) {
+        CachedLineStyles(
+            pattern = starfieldParams.orbitPattern,
+            nominalWidthPx = starfieldParams.orbitWidthDp * densityPx,
         )
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        // Motion ticks are elapsed nanos since the animation clock started, so
-        // the Double division stays precise even after long uptimes.
-        val seconds = (motionTimeNanos.value / 1_000_000_000.0).toFloat()
-
-        drawDust(
-            dust = dust,
-            seconds = seconds,
-            motionEnabled = motionEnabled,
-            dustColor = StarSpectrum.Uncategorized,
+        drawStarfieldBackground(
+            resources = resources,
+            tuning = tuning,
+            viewport = camera,
+            nightVision = effectiveNightVision,
         )
         drawTickRulers(
             raTicks = raTicks,
             decTicks = decTicks,
-            viewport = viewport,
-            hairlinePx = hairlinePx,
+            viewport = camera,
             majorTickLengthPx = majorTickLengthPx,
             minorTickLengthPx = minorTickLengthPx,
             labelGapPx = labelGapPx,
-            tickMuted = colors.tickMuted,
-            tickStyle = tickStyle,
-            textMeasurer = textMeasurer,
+            tickLayouts = tickLayouts,
+            tickLines = tickLines,
         )
 
         withTransform({
-            translate(left = viewport.offset.x, top = viewport.offset.y)
-            scale(scaleX = viewport.scale, scaleY = viewport.scale, pivot = Offset.Zero)
+            translate(left = camera.offset.x, top = camera.offset.y)
+            scale(scaleX = camera.scale, scaleY = camera.scale, pivot = Offset.Zero)
         }) {
-            // The world pass is scaled; compensate so an edge never becomes
-            // thinner than one physical pixel on screen (screen = world * scale).
-            val minWorldStroke = hairlinePx / viewport.scale.coerceAtLeast(0.01f)
+            val scale = camera.scale.coerceAtLeast(0.01f)
+            val linkStroke = linkLineStyle.strokeFor(scale)
+            val orbitStroke = orbitLineStyle.strokeFor(scale)
             val selectionActive = selectedBranchIds.isNotEmpty()
             val preview = dragWorld?.takeIf { draggingId != null }
             for (edge in scene.edges) {
@@ -152,26 +246,35 @@ internal fun StarMapCanvas(
                 val toWorld = if (dragEdge && edge.childId == draggingId) preview else edge.to
                 val edgeSelected = !selectionActive ||
                     (edge.parentId in selectedBranchIds && edge.childId in selectedBranchIds)
-                val brush = when {
-                    dragEdge -> Brush.linearGradient(
-                        colors = listOf(
-                            edge.parentColor.copy(alpha = edge.baseAlpha),
-                            edge.childColor.copy(alpha = edge.baseAlpha),
-                        ),
+                val emphasis = if (selectionActive && !edgeSelected) 0.30f else 1f
+                // Pre-bucketed cached stroke: screen thickness is always
+                // >= max(widthDp * density * s, 1 physical px).
+                val worldWidth = linkStroke.width
+                if (dragEdge) {
+                    drawLine(
+                        color = edge.parentColor,
                         start = fromWorld,
                         end = toWorld,
+                        strokeWidth = worldWidth,
+                        cap = StrokeCap.Round,
+                        pathEffect = linkStroke.pathEffect,
+                        alpha = (edge.baseAlpha * emphasis).coerceIn(0f, 1f),
                     )
-                    selectionActive && edgeSelected -> edge.highlightBrush
-                    else -> edge.brush
+                } else {
+                    val brush = when {
+                        selectionActive && edgeSelected -> edge.highlightBrush
+                        else -> edge.brush
+                    }
+                    drawLine(
+                        brush = brush,
+                        start = fromWorld,
+                        end = toWorld,
+                        strokeWidth = worldWidth,
+                        cap = StrokeCap.Round,
+                        pathEffect = linkStroke.pathEffect,
+                        alpha = emphasis,
+                    )
                 }
-                drawLine(
-                    brush = brush,
-                    start = fromWorld,
-                    end = toWorld,
-                    strokeWidth = max(edge.widthPx, minWorldStroke),
-                    cap = StrokeCap.Round,
-                    alpha = if (selectionActive && !edgeSelected) 0.30f else 1f,
-                )
             }
             for (glyph in scene.stars) {
                 val isDragging = preview != null && glyph.node.id == draggingId
@@ -182,13 +285,9 @@ internal fun StarMapCanvas(
                     else -> 0.30f
                 }
                 drawStarGlyph(
-                    glyph = if (isDragging) movedGlyphAt(glyph, world, density.density) else glyph,
+                    glyph = glyph,
                     world = world,
-                    seconds = seconds,
-                    motionEnabled = motionEnabled,
-                    hairlinePx = hairlinePx,
-                    minWorldStroke = minWorldStroke,
-                    dashEffect = dashEffect,
+                    orbitStroke = orbitStroke,
                     emphasis = emphasis,
                 )
             }
@@ -196,171 +295,184 @@ internal fun StarMapCanvas(
 
         drawConstellationLabels(
             labels = scene.labels,
-            viewport = viewport,
+            viewport = camera,
             labelLiftPx = labelLiftPx,
-            labelStyle = labelStyle,
-            textMeasurer = textMeasurer,
+            labelLayouts = labelLayouts,
         )
+    }
+}
 
-        // S3 landing feedback: one-shot light particles + parent→child light
-        // thread. Frozen (not drawn) when the system asks for reduced motion.
-        val effect = landingEffect
-        if (effect != null && motionEnabled) {
-            drawLandingEffect(
-                effect = effect,
-                origin = landingOrigin,
-                scene = scene,
-                viewport = viewport,
-                hairlinePx = hairlinePx,
-                densityPx = density.density,
-                nowNanos = motionTimeNanos.value,
+private const val WIDTH_BUCKETS_PER_PX = 16f
+private const val MAX_CLAMP_WORLD_WIDTH = 1f / StarfieldMath.MIN_ZOOM
+
+/**
+ * Finite 1/16-world-px width buckets for one configured line style. Every
+ * possible zoom in the viewport policy selects an existing [Stroke] (and its
+ * dash [PathEffect]) from this array; zooming never creates native objects.
+ * The bucket is rounded up, so the 1 physical px floor is never undershot.
+ */
+private class CachedLineStyles(
+    pattern: StarLinePattern,
+    private val nominalWidthPx: Float,
+) {
+    private val minBucket = ceil(nominalWidthPx.coerceAtLeast(0.01f) * WIDTH_BUCKETS_PER_PX)
+        .toInt()
+        .coerceAtLeast(1)
+    private val maxBucket = maxOf(
+        minBucket,
+        ceil(MAX_CLAMP_WORLD_WIDTH * WIDTH_BUCKETS_PER_PX).toInt(),
+    )
+    private val strokes: Array<Stroke> = Array(maxBucket - minBucket + 1) { offset ->
+        val bucket = minBucket + offset
+        val width = bucket / WIDTH_BUCKETS_PER_PX
+        val effect = if (pattern == StarLinePattern.SOLID) {
+            null
+        } else {
+            PathEffect.dashPathEffect(
+                intervals = StarfieldMath.linePatternIntervals(pattern, width),
+                phase = 0f,
             )
+        }
+        Stroke(width = width, cap = StrokeCap.Round, pathEffect = effect)
+    }
+
+    /** Called from the draw lambda; must stay allocation-free. */
+    fun strokeFor(scale: Float): Stroke {
+        val requested = max(nominalWidthPx, 1f / scale.coerceAtLeast(StarfieldMath.MIN_ZOOM))
+        val bucket = ceil(requested * WIDTH_BUCKETS_PER_PX)
+            .toInt()
+            .coerceIn(minBucket, maxBucket)
+        return strokes[bucket - minBucket]
+    }
+}
+
+private const val RA_TICK_WINDOW_HOURS = 6
+private const val DEC_TICK_WINDOW_DEGREES = 30
+private const val MAX_BATCHED_TICK_LINES = 512
+
+/**
+ * Measures every label the celestial rulers can emit once per style/palette.
+ * The set is finite (24 short RA + 24 full RA + 31 Dec values), so pan and
+ * pinch frames only look up an existing layout and never invoke the measurer.
+ */
+private fun buildTickLayouts(
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+): Map<String, TextLayoutResult> = buildMap {
+    for (hour in 0 until StarMapTicks.HOURS_PER_DAY) {
+        val short = StarMapTicks.formatRaShort(hour)
+        put(short, textMeasurer.measure(short, style = style))
+        val full = StarMapTicks.formatRa(hour.toFloat())
+        put(full, textMeasurer.measure(full, style = style))
+    }
+    var deg = StarMapTicks.DEC_MIN_DEGREES
+    while (deg <= StarMapTicks.DEC_MAX_DEGREES) {
+        val label = StarMapTicks.formatDec(deg.toFloat())
+        put(label, textMeasurer.measure(label, style = style))
+        deg += StarMapTicks.DEC_MINOR_STEP_DEGREES
+    }
+}
+
+/** One layout per distinct constellation label, rebuilt only when the scene changes. */
+private fun buildLabelLayouts(
+    textMeasurer: TextMeasurer,
+    style: TextStyle,
+    labels: List<StarMapLabel>,
+): Map<String, TextLayoutResult> = buildMap {
+    for (label in labels) {
+        if (!containsKey(label.text)) {
+            put(label.text, textMeasurer.measure(label.text, style = style))
         }
     }
 }
 
 /**
- * Draws the short "落笔成星" effect in screen space using the same nano clock
- * as the ambient motion. Callers only pass this while motion is enabled; the
- * pure [StarLandingTimeline] is unit-tested separately.
+ * Reusable native paint and line buffers for the RA/Dec rulers. Filled inside
+ * the draw lambda and submitted as two drawLines calls, avoiding one Compose
+ * drawLine (and paint setup) per tick.
  */
-private fun DrawScope.drawLandingEffect(
-    effect: StarLandingEffect,
-    origin: Offset?,
-    scene: StarMapScene,
-    viewport: StarMapViewport,
+private class TickLineBatch(
     hairlinePx: Float,
-    densityPx: Float,
-    nowNanos: Long,
+    tickMuted: Color,
 ) {
-    val elapsed = StarLandingTimeline.elapsedMs(nowNanos, effect.startedAtNanos)
-    if (StarLandingTimeline.isFinished(elapsed)) return
-    val star = scene.stars.firstOrNull { it.node.id == effect.starId } ?: return
-    val target = Offset(
-        star.world.x * viewport.scale + viewport.offset.x,
-        star.world.y * viewport.scale + viewport.offset.y,
-    )
-    val growth = StarLandingTimeline.growthProgress(elapsed)
-    val travel = StarLandingTimeline.travelProgress(elapsed)
-    val hairline = hairlinePx.coerceAtLeast(1f)
-    val warm = StarSpectrum.Uncategorized
-
-    when (effect.kind) {
-        StarLandingKind.NEW_STAR -> {
-            val from = origin
-            if (from != null && elapsed < StarLandingTimeline.TRAVEL_MS + 180f) {
-                val baseControl = Offset(
-                    x = (from.x + target.x) / 2f,
-                    y = (from.y + target.y) / 2f - 46f * densityPx,
-                )
-                if (travel > 0.02f) {
-                    val steps = 18
-                    var previous: Offset? = null
-                    for (index in 0..steps) {
-                        val fraction = travel * index / steps
-                        val point = StarLandingTimeline.quadraticPoint(from, baseControl, target, fraction)
-                        if (previous != null) {
-                            drawLine(
-                                color = warm.copy(alpha = 0.22f * (1f - 0.55f * travel)),
-                                start = previous,
-                                end = point,
-                                strokeWidth = hairline,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                        previous = point
-                    }
-                }
-                for (index in 0 until 11) {
-                    val particleElapsed = elapsed - index * 16f
-                    if (particleElapsed <= 0f) continue
-                    val particleT = StarLandingTimeline.travelProgress(
-                        particleElapsed.coerceAtMost(StarLandingTimeline.TRAVEL_MS),
-                    )
-                    if (particleT >= 1f) continue
-                    val sign = if (index % 2 == 0) 1f else -1f
-                    val spread = (12f + 8f * (index / 2)) * densityPx
-                    val control = Offset(
-                        x = baseControl.x + sign * spread * 0.35f,
-                        y = baseControl.y - sign * spread,
-                    )
-                    val point = StarLandingTimeline.quadraticPoint(from, control, target, particleT)
-                    val alpha = (sin(PI * particleT.toDouble()).toFloat().coerceIn(0f, 1f) * 0.92f)
-                    drawCircle(
-                        color = if (index % 3 == 0) star.coreColor else warm,
-                        radius = (1.0f + 0.35f * (index % 3)) * densityPx,
-                        center = point,
-                        alpha = alpha,
-                    )
-                }
-            }
-        }
-        StarLandingKind.REIGNITE -> {
-            val coreRadiusPx = (star.node.coreRadiusDp * densityPx).coerceAtLeast(1f)
-            for (index in 0 until 8) {
-                val angle = 2.0 * PI * index / 8.0 + elapsed / 1000.0 * 1.4
-                val orbit = (1.8f + 1.9f * travel + 0.16f * index) * coreRadiusPx
-                val point = Offset(
-                    x = target.x + cos(angle).toFloat() * orbit,
-                    y = target.y + sin(angle).toFloat() * orbit,
-                )
-                drawCircle(
-                    color = if (index % 2 == 0) star.coreColor else warm,
-                    radius = (1.0f + 0.4f * (index % 2)) * densityPx,
-                    center = point,
-                    alpha = (0.55f * (1f - travel)).coerceIn(0f, 1f),
-                )
-            }
-        }
+    private val majorLines = FloatArray(MAX_BATCHED_TICK_LINES * 4)
+    private val minorLines = FloatArray(MAX_BATCHED_TICK_LINES * 4)
+    private val majorPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = hairlinePx
+        color = tickMuted.copy(alpha = 0.11f).toArgb()
+    }
+    private val minorPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = hairlinePx
+        color = tickMuted.copy(alpha = 0.08f).toArgb()
     }
 
-    if (growth > 0f) {
-        val parent = star.node.parentId?.let { parentId ->
-            scene.stars.firstOrNull { it.node.id == parentId }
-        }
-        if (effect.kind == StarLandingKind.NEW_STAR && parent != null) {
-            val parentScreen = Offset(
-                parent.world.x * viewport.scale + viewport.offset.x,
-                parent.world.y * viewport.scale + viewport.offset.y,
-            )
-            val tip = Offset(
-                x = parentScreen.x + (target.x - parentScreen.x) * growth,
-                y = parentScreen.y + (target.y - parentScreen.y) * growth,
-            )
-            drawLine(
-                color = star.coreColor.copy(alpha = 0.62f * growth),
-                start = parentScreen,
-                end = tip,
-                strokeWidth = hairline * 1.25f,
-                cap = StrokeCap.Round,
-            )
-        }
-        if (growth < 1f) {
-            drawCircle(
-                color = star.color.copy(alpha = 0.42f * (1f - growth)),
-                radius = (star.node.coreRadiusDp * densityPx).coerceAtLeast(1f) * (1.7f + 1.8f * growth),
-                center = target,
-                style = Stroke(width = hairline),
-            )
-        }
-    }
-}
+    /** Called from the draw lambda; reuses arrays and paints across frames. */
+    fun draw(
+        scope: DrawScope,
+        raTicks: List<RaTick>,
+        decTicks: List<DecTick>,
+        viewport: StarMapViewport,
+        majorTickLengthPx: Float,
+        minorTickLengthPx: Float,
+    ) {
+        val scale = viewport.scale
+        if (scale <= 0f) return
+        val offset = viewport.offset
+        val width = scope.size.width
+        val height = scope.size.height
+        var majorCount = 0
+        var minorCount = 0
 
-private fun DrawScope.drawDust(
-    dust: List<StarDust>,
-    seconds: Float,
-    motionEnabled: Boolean,
-    dustColor: Color,
-) {
-    val time = if (motionEnabled) seconds else 0f
-    for (star in dust) {
-        val alpha = StarMapBackdrop.breathAlpha(star.alpha, time, star).coerceIn(0f, 1f)
-        drawCircle(
-            color = dustColor,
-            radius = star.radiusDp * density,
-            center = Offset(star.x * size.width, star.y * size.height),
-            alpha = alpha,
-        )
+        for (tick in raTicks) {
+            val x = tick.worldX * scale + offset.x
+            if (x < 0f || x > width) continue
+            val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
+            if (tick.major) {
+                if (majorCount < MAX_BATCHED_TICK_LINES) {
+                    val base = majorCount * 4
+                    majorLines[base] = x
+                    majorLines[base + 1] = 0f
+                    majorLines[base + 2] = x
+                    majorLines[base + 3] = length
+                    majorCount++
+                }
+            } else if (minorCount < MAX_BATCHED_TICK_LINES) {
+                val base = minorCount * 4
+                minorLines[base] = x
+                minorLines[base + 1] = 0f
+                minorLines[base + 2] = x
+                minorLines[base + 3] = length
+                minorCount++
+            }
+        }
+        for (tick in decTicks) {
+            val y = tick.worldY * scale + offset.y
+            if (y < 0f || y > height) continue
+            val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
+            if (tick.major) {
+                if (majorCount < MAX_BATCHED_TICK_LINES) {
+                    val base = majorCount * 4
+                    majorLines[base] = 0f
+                    majorLines[base + 1] = y
+                    majorLines[base + 2] = length
+                    majorLines[base + 3] = y
+                    majorCount++
+                }
+            } else if (minorCount < MAX_BATCHED_TICK_LINES) {
+                val base = minorCount * 4
+                minorLines[base] = 0f
+                minorLines[base + 1] = y
+                minorLines[base + 2] = length
+                minorLines[base + 3] = y
+                minorCount++
+            }
+        }
+
+        val native = scope.drawContext.canvas.nativeCanvas
+        if (majorCount > 0) native.drawLines(majorLines, 0, majorCount * 4, majorPaint)
+        if (minorCount > 0) native.drawLines(minorLines, 0, minorCount * 4, minorPaint)
     }
 }
 
@@ -368,199 +480,130 @@ private fun DrawScope.drawTickRulers(
     raTicks: List<RaTick>,
     decTicks: List<DecTick>,
     viewport: StarMapViewport,
-    hairlinePx: Float,
     majorTickLengthPx: Float,
     minorTickLengthPx: Float,
     labelGapPx: Float,
-    tickMuted: Color,
-    tickStyle: TextStyle,
-    textMeasurer: TextMeasurer,
+    tickLayouts: Map<String, TextLayoutResult>,
+    tickLines: TickLineBatch,
 ) {
     val scale = viewport.scale
     if (scale <= 0f) return
-
+    tickLines.draw(
+        scope = this,
+        raTicks = raTicks,
+        decTicks = decTicks,
+        viewport = viewport,
+        majorTickLengthPx = majorTickLengthPx,
+        minorTickLengthPx = minorTickLengthPx,
+    )
+    val offset = viewport.offset
     for (tick in raTicks) {
-        val x = tick.worldX * scale + viewport.offset.x
+        val x = tick.worldX * scale + offset.x
         if (x < 0f || x > size.width) continue
-        val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
-        drawLine(
-            color = tickMuted.copy(alpha = if (tick.major) 0.11f else 0.08f),
-            start = Offset(x, 0f),
-            end = Offset(x, length),
-            strokeWidth = hairlinePx,
-        )
         val label = tick.label ?: continue
-        val layout = textMeasurer.measure(label, style = tickStyle)
+        val layout = tickLayouts[label] ?: continue
         val left = x + labelGapPx
         val top = majorTickLengthPx + labelGapPx
         if (left >= 0f && left + layout.size.width <= size.width - labelGapPx) {
-            drawText(textLayoutResult = layout, color = tickStyle.color, topLeft = Offset(left, top))
+            drawText(textLayoutResult = layout, topLeft = Offset(left, top))
         }
     }
-
     for (tick in decTicks) {
-        val y = tick.worldY * scale + viewport.offset.y
+        val y = tick.worldY * scale + offset.y
         if (y < 0f || y > size.height) continue
-        val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
-        drawLine(
-            color = tickMuted.copy(alpha = if (tick.major) 0.11f else 0.08f),
-            start = Offset(0f, y),
-            end = Offset(length, y),
-            strokeWidth = hairlinePx,
-        )
         val label = tick.label ?: continue
-        val layout = textMeasurer.measure(label, style = tickStyle)
+        val layout = tickLayouts[label] ?: continue
         val left = majorTickLengthPx + labelGapPx
         val top = y - layout.size.height / 2f
         if (top >= 0f && top + layout.size.height <= size.height) {
-            drawText(textLayoutResult = layout, color = tickStyle.color, topLeft = Offset(left, top))
+            drawText(textLayoutResult = layout, topLeft = Offset(left, top))
         }
     }
 }
 
+/**
+ * Flat maturity glyphs: DOT = filled circle, RING = hollow survey ring,
+ * CROSSHAIR = two orthogonal axes with a centre gap and butt caps. There is no
+ * sparkle, diagonal spike, radial gradient or glow in any variant.
+ */
 private fun DrawScope.drawStarGlyph(
     glyph: StarGlyph,
     world: Offset,
-    seconds: Float,
-    motionEnabled: Boolean,
-    hairlinePx: Float,
-    minWorldStroke: Float,
-    dashEffect: PathEffect,
+    orbitStroke: Stroke,
     emphasis: Float,
 ) {
-    val node = glyph.node
-    val r = (node.coreRadiusDp * density).coerceAtLeast(1f)
-    val dim = if (node.isDimmed) STAR_DIM_BRIGHTNESS else 1f
-
-    // RAW stars breathe on a 2.5–4.5s sine, staggered by their UUID hash.
-    // Motion is frozen to the phase-fixed frame when animations are disabled.
-    val breathFactor = if (node.status == StarStatus.RAW) {
-        val wave = sin(2.0 * PI * (seconds / glyph.breathPeriodSeconds + glyph.breathPhase)).toFloat()
-        if (motionEnabled) 0.85f + 0.15f * wave else 0.95f
-    } else {
-        1f
-    }
-
-    // Layer 1: wide outer halo (r×3.2), radial falloff to transparent.
-    drawCircle(
-        brush = glyph.outerHalo,
-        radius = r * 3.2f,
-        center = world,
-        alpha = (dim * breathFactor * emphasis).coerceIn(0f, 1f),
-    )
-    // Layer 2: inner halo (r×1.8).
-    drawCircle(
-        brush = glyph.innerHalo,
-        radius = r * 1.8f,
-        center = world,
-        alpha = (dim * breathFactor * emphasis).coerceIn(0f, 1f),
-    )
-    // Layer 3: near-white core (r×0.85), softly breathing only for RAW.
-    drawCircle(
-        color = glyph.coreColor,
-        radius = r * 0.85f,
-        center = world,
-        alpha = (dim * (0.92f + 0.08f * breathFactor) * emphasis).coerceIn(0f, 1f),
-    )
-
-    when (node.status.ornament()) {
-        StarOrnament.NONE -> Unit
-        StarOrnament.DASHED_RING_AND_ORBIT -> {
-            val ringRadius = r * 1.55f
-            val ringWidth = opticalRingWorldPx(density, minWorldStroke)
+    val alpha = (glyph.dimBrightness * emphasis).coerceIn(0f, 1f)
+    if (alpha <= 0f) return
+    val r = glyph.radiusPx
+    when (glyph.shape) {
+        StarGlyphShape.DOT -> {
+            drawCircle(color = glyph.color, radius = r, center = world, alpha = alpha)
+        }
+        StarGlyphShape.RING -> {
             drawCircle(
-                color = glyph.color.copy(alpha = 0.70f),
-                radius = ringRadius,
+                color = glyph.color,
+                radius = r,
                 center = world,
-                alpha = dim * emphasis,
-                style = Stroke(width = ringWidth, pathEffect = dashEffect),
-            )
-            // One slow orbiting particle (8–12s), static phase when motion is off.
-            val orbitAngle = 2.0 * PI * (seconds / glyph.orbitPeriodSeconds + glyph.orbitPhase)
-            val orbitRadius = r * 1.85f
-            val particle = Offset(
-                x = world.x + cos(orbitAngle).toFloat() * orbitRadius,
-                y = world.y + sin(orbitAngle).toFloat() * orbitRadius,
-            )
-            drawCircle(
-                color = glyph.coreColor,
-                radius = max(0.75f * density, hairlinePx * 0.5f),
-                center = particle,
-                alpha = dim * emphasis,
+                alpha = alpha,
+                style = orbitStroke,
             )
         }
-        StarOrnament.SOLID_RING_AND_SPIKES -> {
-            val ringWidth = opticalRingWorldPx(density, minWorldStroke)
-            drawCircle(
-                color = glyph.color.copy(alpha = 0.72f),
-                radius = r * 1.6f,
-                center = world,
-                alpha = dim * emphasis,
-                style = Stroke(width = ringWidth),
-            )
-            val spike = r * 2.1f
-            val spikeWidth = opticalSpikeWorldPx(density, minWorldStroke)
+        StarGlyphShape.CROSSHAIR -> {
+            val arm = r * 1.35f
+            val gap = r * 0.35f
             drawLine(
-                color = glyph.coreColor,
-                start = Offset(world.x - spike, world.y),
-                end = Offset(world.x + spike, world.y),
-                strokeWidth = spikeWidth,
-                cap = StrokeCap.Round,
-                alpha = dim * emphasis * 0.85f,
+                color = glyph.color,
+                start = Offset(world.x - arm, world.y),
+                end = Offset(world.x - gap, world.y),
+                strokeWidth = orbitStroke.width,
+                cap = StrokeCap.Butt,
+                alpha = alpha,
             )
             drawLine(
-                color = glyph.coreColor,
-                start = Offset(world.x, world.y - spike),
-                end = Offset(world.x, world.y + spike),
-                strokeWidth = spikeWidth,
-                cap = StrokeCap.Round,
-                alpha = dim * emphasis * 0.85f,
+                color = glyph.color,
+                start = Offset(world.x + gap, world.y),
+                end = Offset(world.x + arm, world.y),
+                strokeWidth = orbitStroke.width,
+                cap = StrokeCap.Butt,
+                alpha = alpha,
+            )
+            drawLine(
+                color = glyph.color,
+                start = Offset(world.x, world.y - arm),
+                end = Offset(world.x, world.y - gap),
+                strokeWidth = orbitStroke.width,
+                cap = StrokeCap.Butt,
+                alpha = alpha,
+            )
+            drawLine(
+                color = glyph.color,
+                start = Offset(world.x, world.y + gap),
+                end = Offset(world.x, world.y + arm),
+                strokeWidth = orbitStroke.width,
+                cap = StrokeCap.Butt,
+                alpha = alpha,
             )
         }
     }
-}
-
-/** Re-centres the cached halos when a star is being dragged to a preview position. */
-private fun movedGlyphAt(glyph: StarGlyph, world: Offset, densityPx: Float): StarGlyph {
-    val density = densityPx.coerceAtLeast(0.1f)
-    val r = (glyph.node.coreRadiusDp * density).coerceAtLeast(1f)
-    return glyph.copy(
-        world = world,
-        outerHalo = Brush.radialGradient(
-            colors = listOf(glyph.color.copy(alpha = STAR_HALO_OUTER_ALPHA), glyph.color.copy(alpha = 0f)),
-            center = world,
-            radius = r * STAR_HALO_OUTER_RADIUS_MULTIPLIER,
-        ),
-        innerHalo = Brush.radialGradient(
-            colors = listOf(glyph.color.copy(alpha = STAR_HALO_INNER_ALPHA), glyph.color.copy(alpha = 0f)),
-            center = world,
-            radius = r * STAR_HALO_INNER_RADIUS_MULTIPLIER,
-        ),
-    )
 }
 
 private fun DrawScope.drawConstellationLabels(
     labels: List<StarMapLabel>,
     viewport: StarMapViewport,
     labelLiftPx: Float,
-    labelStyle: TextStyle,
-    textMeasurer: TextMeasurer,
+    labelLayouts: Map<String, TextLayoutResult>,
 ) {
     if (labels.isEmpty()) return
     val scale = viewport.scale
     val offset = viewport.offset
     for (label in labels) {
+        val layout = labelLayouts[label.text] ?: continue
         val centerX = label.world.x * scale + offset.x
         val centerY = label.world.y * scale + offset.y
-        val layout = textMeasurer.measure(label.text, style = labelStyle)
         val left = centerX - layout.size.width / 2f
         val top = centerY - labelLiftPx - layout.size.height
         if (left + layout.size.width < 0f || left > size.width) continue
         if (top + layout.size.height < 0f || top > size.height) continue
-        drawText(
-            textLayoutResult = layout,
-            color = labelStyle.color,
-            topLeft = Offset(left, top),
-        )
+        drawText(textLayoutResult = layout, topLeft = Offset(left, top))
     }
 }

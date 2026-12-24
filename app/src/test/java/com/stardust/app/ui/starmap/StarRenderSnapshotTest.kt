@@ -1,6 +1,9 @@
 package com.stardust.app.ui.starmap
 
 import com.stardust.app.core.layout.StarAutoLayout
+import com.stardust.app.core.theme.DormancyMode
+import com.stardust.app.core.theme.DormancyParams
+import com.stardust.app.core.theme.StarSizeParams
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
 import org.junit.Assert.assertEquals
@@ -453,5 +456,85 @@ class StarRenderSnapshotTest {
         assertEquals(expected.x, auto.posX, 1e-4f)
         assertEquals(expected.y, auto.posY, 1e-4f)
         assertFalse(auto.isManualPos)
+    }
+
+    @Test
+    fun dimBrightness_defaultsToThresholdAndOldOpaqueContractsStayCompatible() {
+        val day = 24L * 60 * 60 * 1_000L
+        val now = 200L * day
+        val atDue = now - StarRenderSnapshot.DEFAULT_DIM_AFTER_MILLIS
+        val entities = listOf(
+            star("atDue", lastInteractedAt = atDue),
+            star("dormant", lastInteractedAt = atDue - 1),
+            star("incubating", status = StarStatus.INCUBATING, lastInteractedAt = atDue - 100L * day),
+            star("parent", lastInteractedAt = atDue - 100L * day),
+            star("child", parentId = "parent", lastInteractedAt = now),
+        )
+        val snapshot = StarRenderSnapshot.build(entities, nowMillis = now)
+        assertEquals(DormancyParams(), snapshot.dormancy)
+        assertEquals(1f, snapshot.byId.getValue("atDue").dimBrightness, 0f)
+        assertFalse(snapshot.byId.getValue("atDue").isDimmed)
+        assertEquals(0.35f, snapshot.byId.getValue("dormant").dimBrightness, 0f)
+        assertTrue(snapshot.byId.getValue("dormant").isDimmed)
+        assertEquals(1f, snapshot.byId.getValue("incubating").dimBrightness, 0f)
+        assertEquals(1f, snapshot.byId.getValue("parent").dimBrightness, 0f)
+        assertEquals(1f, snapshot.byId.getValue("child").dimBrightness, 0f)
+
+        val replay = StarRenderSnapshot.build(listOf(entities[1]), nowMillis = now, applyDimming = false)
+        assertEquals(1f, replay.byId.getValue("dormant").dimBrightness, 0f)
+        assertFalse(replay.byId.getValue("dormant").isDimmed)
+    }
+
+    @Test
+    fun dimBrightness_rampFollowsCoefficientWindowAndNeverDimsBeforeTheBoundary() {
+        val day = 24L * 60 * 60 * 1_000L
+        val now = 50L * day
+        val ramp = DormancyParams(mode = DormancyMode.RAMP, floor = 0.35f, exponent = 1f, windowDays = 30)
+        val snapshot = StarRenderSnapshot.build(
+            stars = listOf(
+                star("p0", lastInteractedAt = now),
+                star("p15", lastInteractedAt = now - 15L * day),
+                star("p30", lastInteractedAt = now - 30L * day),
+                star("p45", lastInteractedAt = now - 45L * day),
+                star("parent", lastInteractedAt = now - 45L * day),
+                star("child", parentId = "parent", lastInteractedAt = now),
+            ),
+            nowMillis = now,
+            dormancy = ramp,
+        )
+        assertEquals(1f, snapshot.byId.getValue("p0").dimBrightness, 0.0001f)
+        assertEquals(0.675f, snapshot.byId.getValue("p15").dimBrightness, 0.0001f)
+        assertEquals(0.35f, snapshot.byId.getValue("p30").dimBrightness, 0.0001f)
+        assertEquals(0.35f, snapshot.byId.getValue("p45").dimBrightness, 0.0001f)
+        assertFalse(snapshot.byId.getValue("p15").isDimmed)
+        // RAMP is already at its floor at exactly 30 days, while the legacy
+        // strict ">" isDimmed flag stays false at the boundary instant.
+        assertFalse(snapshot.byId.getValue("p30").isDimmed)
+        // Aging applies only to RAW leaf nodes, never to a parent or its child.
+        assertEquals(1f, snapshot.byId.getValue("parent").dimBrightness, 0f)
+        assertEquals(1f, snapshot.byId.getValue("child").dimBrightness, 0f)
+        val replay = StarRenderSnapshot.build(
+            stars = listOf(star("p15", lastInteractedAt = now - 15L * day)),
+            nowMillis = now,
+            applyDimming = false,
+            dormancy = ramp,
+        )
+        assertEquals(1f, replay.byId.getValue("p15").dimBrightness, 0f)
+    }
+
+    @Test
+    fun customStarSize_scalesTheBaselineAndCapsAtMaxDp() {
+        val entities = listOf(star("root")) + (1..5).map { star("c$it", parentId = "root") }
+        val custom = StarSizeParams(baseDp = 4f, logCoefficient = 2f, maxDp = 8f)
+        val snapshot = StarRenderSnapshot.build(entities, nowMillis = 1_000L, starSize = custom)
+        val root = snapshot.byId.getValue("root")
+        assertEquals((4.0 + 2.0 * ln(6.0)).toFloat(), root.coreRadiusDp, 0.0001f)
+        assertEquals(4f, snapshot.byId.getValue("c1").coreRadiusDp, 0.0001f)
+        val capped = StarRenderSnapshot.build(
+            (0..100).map { star("n$it", parentId = if (it == 0) null else "n${it - 1}") },
+            nowMillis = 1_000L,
+            starSize = custom,
+        )
+        assertEquals(8f, capped.byId.getValue("n0").coreRadiusDp, 0f)
     }
 }

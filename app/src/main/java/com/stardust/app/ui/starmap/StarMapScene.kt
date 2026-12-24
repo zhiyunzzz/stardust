@@ -4,7 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import com.stardust.app.core.theme.StarGlyphShape
+import com.stardust.app.core.theme.StarLinePattern
+import com.stardust.app.core.theme.StarfieldParams
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.ui.theme.StardustPalette
@@ -15,80 +17,62 @@ import kotlin.math.max
 /** 30-day dimming multiplies the whole glyph by this factor (DESIGN_SYSTEM §6.4). */
 const val STAR_DIM_BRIGHTNESS: Float = 0.35f
 
-/** Optical budgets from DESIGN_SYSTEM §6.1–6.4; pinned here so tests can enforce them. */
-const val STAR_HALO_OUTER_RADIUS_MULTIPLIER: Float = 3.2f
-const val STAR_HALO_INNER_RADIUS_MULTIPLIER: Float = 1.8f
-const val STAR_HALO_OUTER_ALPHA: Float = 0.075f
-const val STAR_HALO_INNER_ALPHA: Float = 0.30f
-const val STAR_CORE_RADIUS_MULTIPLIER: Float = 0.85f
-const val STAR_CORE_NEAR_WHITE: Long = 0xFFF4F7FC
-
-/** 0.6dp INCUBATING/LANDED ring and 0.55dp LANDED spikes. */
-internal const val INCUBATING_RING_WIDTH_DP: Float = 0.6f
-internal const val LANDED_SPIKE_WIDTH_DP: Float = 0.55f
-
 const val LINK_BASE_ALPHA: Float = 0.22f
 const val LINK_DIMMED_ALPHA: Float = 0.10f
 const val LINK_HIGHLIGHT_ALPHA: Float = 0.70f
 const val LINK_DIM_HIGHLIGHT_ALPHA: Float = 0.35f
 
 /**
- * Pure status → ornament contract: RAW has no ornament, INCUBATING adds a
- * dashed ring plus one orbiting particle, LANDED adds a solid ring plus spikes.
+ * S8a maturity glyph mapping. No sparkle/star variant exists in the public
+ * enum: RAW = dot, INCUBATING = survey ring, LANDED = crosshair by default.
  */
-enum class StarOrnament {
-    NONE,
-    DASHED_RING_AND_ORBIT,
-    SOLID_RING_AND_SPIKES,
-}
-
-fun StarStatus.ornament(): StarOrnament = when (this) {
-    StarStatus.RAW -> StarOrnament.NONE
-    StarStatus.INCUBATING -> StarOrnament.DASHED_RING_AND_ORBIT
-    StarStatus.LANDED -> StarOrnament.SOLID_RING_AND_SPIKES
-}
-
-/** How far a status's core is mixed toward near-white (#F4F7FC). */
-fun coreMixFor(status: StarStatus): Float = when (status) {
-    StarStatus.RAW -> 0.58f
-    StarStatus.INCUBATING -> 0.66f
-    StarStatus.LANDED -> 0.78f
+fun StarStatus.glyphShape(geometry: com.stardust.app.core.theme.StarGeometryParams): StarGlyphShape = when (this) {
+    StarStatus.RAW -> geometry.raw
+    StarStatus.INCUBATING -> geometry.incubating
+    StarStatus.LANDED -> geometry.landed
 }
 
 /** Edge alpha: dimmed children use the 0.10 budget, normal links 0.22. */
 fun linkAlphaFor(dimmed: Boolean): Float = if (dimmed) LINK_DIMMED_ALPHA else LINK_BASE_ALPHA
 
 /**
- * World-space ring / spike widths. The Canvas sits inside `withTransform`
- * where screen width = world width × scale; passing `minWorldStroke = 1px /
- * scale` makes these helpers guarantee a physical >= 1px optical line even at
- * MIN_SCALE (0.4) on 480dpi devices.
+ * Continuous edge alpha for RAMP dormancy. At full brightness the link uses
+ * [LINK_BASE_ALPHA]; as the child reaches `floor` it reaches the same
+ * [LINK_DIMMED_ALPHA] budget as the binary THRESHOLD mode. THRESHOLD stars
+ * only take the brightness values 1 and floor, so this is identical there.
  */
-internal fun opticalRingWorldPx(densityPx: Float, minWorldStroke: Float): Float =
-    max(INCUBATING_RING_WIDTH_DP * densityPx, minWorldStroke)
+fun linkAlphaFor(brightness: Float, floor: Float = STAR_DIM_BRIGHTNESS): Float {
+    val fraction = dimFraction(brightness, floor)
+    return LINK_BASE_ALPHA + (LINK_DIMMED_ALPHA - LINK_BASE_ALPHA) * fraction
+}
 
-internal fun opticalSpikeWorldPx(densityPx: Float, minWorldStroke: Float): Float =
-    max(LANDED_SPIKE_WIDTH_DP * densityPx, minWorldStroke)
+/** Highlight counterpart of [linkAlphaFor], using the 0.70 → 0.35 budget. */
+fun linkHighlightAlphaFor(brightness: Float, floor: Float = STAR_DIM_BRIGHTNESS): Float {
+    val fraction = dimFraction(brightness, floor)
+    return LINK_HIGHLIGHT_ALPHA + (LINK_DIM_HIGHLIGHT_ALPHA - LINK_HIGHLIGHT_ALPHA) * fraction
+}
+
+private fun dimFraction(brightness: Float, floor: Float): Float {
+    val low = floor.coerceIn(0f, 1f)
+    if (brightness >= 1f || low >= 1f) return 0f
+    return ((1f - brightness) / (1f - low)).coerceIn(0f, 1f)
+}
 
 /**
- * Pre-computed render data for one star. Brushes and colours are created once
- * per snapshot instead of per frame; the Canvas only consumes them.
+ * Pre-computed render data for one star. Colours are resolved once per
+ * snapshot; the Canvas only draws flat glyphs, never radial glows or particles.
  */
 @Immutable
 data class StarGlyph(
     val node: StarRenderNode,
     val world: Offset,
     val color: Color,
-    val coreColor: Color,
-    val outerHalo: Brush,
-    val innerHalo: Brush,
-    val breathPhase: Float,
-    val orbitPhase: Float,
-    val orbitPeriodSeconds: Float,
-) {
-    /** RAW leaves breathe over 2.5–4.5s, staggered by UUID-derived phase. */
-    val breathPeriodSeconds: Float get() = 2.5f + 2f * breathPhase
-}
+    val shape: StarGlyphShape,
+    /** Screen-world radius in physical px (before the viewport scale). */
+    val radiusPx: Float,
+    /** Multiplies the whole glyph's alpha (1 = full, floor = dormant). */
+    val dimBrightness: Float,
+)
 
 /** A constellation link with a parent→child mineral-colour gradient. */
 @Immutable
@@ -102,6 +86,7 @@ data class StarMapEdge(
     val baseAlpha: Float,
     val brush: Brush,
     val highlightBrush: Brush,
+    /** Unclamped world width; the Canvas applies the 1px viewport clamp. */
     val widthPx: Float,
 )
 
@@ -117,6 +102,8 @@ data class StarMapScene(
     val stars: List<StarGlyph>,
     val edges: List<StarMapEdge>,
     val labels: List<StarMapLabel>,
+    val orbitPattern: StarLinePattern = StarLinePattern.SOLID,
+    val linkPattern: StarLinePattern = StarLinePattern.SOLID,
 )
 
 /**
@@ -166,53 +153,40 @@ fun starColorFor(
  *
  * @param densityPx device density in px per dp; world positions in the
  *   snapshot (`posX`/`posY` dp, `constellationCentroid` dp) become world px.
+ * @param params S8a starfield parameters (glyph mapping, widths, patterns).
  */
 fun buildStarMapScene(
     snapshot: StarRenderSnapshot,
     categories: List<CategoryEntity>,
     palette: StardustPalette,
     densityPx: Float,
+    params: StarfieldParams = StarfieldParams.Default,
 ): StarMapScene {
     val density = densityPx.coerceAtLeast(0.1f)
     val colorMap = categoryColorMap(categories)
     val glyphsById = HashMap<String, StarGlyph>(snapshot.nodes.size)
     val stars = snapshot.nodes.map { node ->
         val color = starColorFor(node.categoryId, colorMap, palette)
-        val coreColor = lerp(color, Color(STAR_CORE_NEAR_WHITE), coreMixFor(node.status))
         val world = Offset(node.posX * density, node.posY * density)
-        val radius = (node.coreRadiusDp * density).coerceAtLeast(1f)
-        val breathPhase = stableUnit("${node.id}:breath")
+        val radius = max(node.coreRadiusDp * density, 1f)
         val glyph = StarGlyph(
             node = node,
             world = world,
             color = color,
-            coreColor = coreColor,
-            // Outer halo: r×3.2, alpha 0.06–0.09 fading radially to zero.
-            outerHalo = Brush.radialGradient(
-                colors = listOf(color.copy(alpha = STAR_HALO_OUTER_ALPHA), color.copy(alpha = 0f)),
-                center = world,
-                radius = radius * STAR_HALO_OUTER_RADIUS_MULTIPLIER,
-            ),
-            // Inner halo: r×1.8, alpha 0.24–0.32 fading to zero.
-            innerHalo = Brush.radialGradient(
-                colors = listOf(color.copy(alpha = STAR_HALO_INNER_ALPHA), color.copy(alpha = 0f)),
-                center = world,
-                radius = radius * STAR_HALO_INNER_RADIUS_MULTIPLIER,
-            ),
-            breathPhase = breathPhase,
-            orbitPhase = stableUnit("${node.id}:orbit"),
-            orbitPeriodSeconds = 8f + 4f * stableUnit("${node.id}:orbit-period"),
+            shape = node.status.glyphShape(params.geometry),
+            radiusPx = radius,
+            dimBrightness = node.dimBrightness.coerceIn(0f, 1f),
         )
         glyphsById[node.id] = glyph
         glyph
     }
 
-    val edgeWidthPx = max(0.75f * density, 1f)
+    val edgeWidthPx = max(params.linkWidthDp * density, 0.25f)
     val edges = snapshot.edges.mapNotNull { edge ->
         val parent = glyphsById[edge.parentId] ?: return@mapNotNull null
         val child = glyphsById[edge.childId] ?: return@mapNotNull null
-        val alpha = linkAlphaFor(child.node.isDimmed)
-        val highlightAlpha = if (child.node.isDimmed) LINK_DIM_HIGHLIGHT_ALPHA else LINK_HIGHLIGHT_ALPHA
+        val alpha = linkAlphaFor(child.dimBrightness, params.dormancy.floor)
+        val highlightAlpha = linkHighlightAlphaFor(child.dimBrightness, params.dormancy.floor)
         val normalBrush = Brush.linearGradient(
             colors = listOf(
                 parent.color.copy(alpha = alpha),
@@ -255,15 +229,11 @@ fun buildStarMapScene(
         }
     }
 
-    return StarMapScene(stars = stars, edges = edges, labels = labels)
-}
-
-/**
- * Deterministic [0, 1) phase from an arbitrary id. String.hashCode is fixed by
- * the JVM specification, so a star's breathing/orbit rhythm is stable across
- * app restarts without persisting any animation state.
- */
-internal fun stableUnit(value: String): Float {
-    val hash = value.hashCode().toLong() and 0xFFFFFFFFL
-    return (hash % 10_000L).toFloat() / 10_000f
+    return StarMapScene(
+        stars = stars,
+        edges = edges,
+        labels = labels,
+        orbitPattern = params.orbitPattern,
+        linkPattern = params.linkPattern,
+    )
 }

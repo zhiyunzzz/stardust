@@ -1,8 +1,5 @@
 package com.stardust.app.ui.timelapse
 
-import android.content.Context
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -34,14 +31,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
+import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.components.stardustSkyBackground
 import com.stardust.app.ui.icons.StardustIcons
@@ -49,10 +44,9 @@ import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.ChoiceChip
 import com.stardust.app.ui.starmap.InlineNote
 import com.stardust.app.ui.starmap.SheetCard
-import com.stardust.app.ui.starmap.StarMapBackdrop
 import com.stardust.app.ui.starmap.StarMapCanvas
 import com.stardust.app.ui.starmap.StarMapViewportPolicy
-import com.stardust.app.ui.starmap.rememberStarMapMotionTicks
+import com.stardust.app.ui.starmap.StarfieldSystemMode
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
@@ -78,19 +72,16 @@ private val ReplayTimeFormatter: DateTimeFormatter =
 fun StarTimelapseScreen(
     stars: List<StarEntity>,
     categories: List<CategoryEntity>,
+    systemMode: StarfieldSystemMode,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = StardustTheme.colors
     val icons = StardustIcons
-    val context = LocalContext.current
     val density = LocalDensity.current
     val densityPx = density.density
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-    var motionEnabled by remember { mutableStateOf(isReplayMotionEnabled(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        motionEnabled = isReplayMotionEnabled(context)
-    }
+    val motionEnabled = systemMode.motionEnabled
 
     val range = remember(stars) { StarReplayPolicy.rangeOf(stars) }
     var progress by remember(range) { mutableFloatStateOf(0f) }
@@ -107,7 +98,6 @@ fun StarTimelapseScreen(
     val finalSnapshot = remember(stars, range) {
         range?.let { StarReplayPolicy.snapshotAt(stars, it.endMillis) }
     }
-    val motionTimeNanos = rememberStarMapMotionTicks(motionEnabled)
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val contentRect = remember(canvasSize, navBarBottomPx, densityPx) {
         StarMapViewportPolicy.contentRect(
@@ -208,8 +198,7 @@ fun StarTimelapseScreen(
                     categories = categories,
                     viewport = viewport,
                     canvasSize = canvasSize,
-                    motionTimeNanos = motionTimeNanos,
-                    motionEnabled = motionEnabled,
+                    systemMode = systemMode,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -287,19 +276,6 @@ fun StarTimelapseScreen(
             }
         }
     }
-}
-
-private fun isReplayMotionEnabled(context: Context): Boolean {
-    val animatorScale = Settings.Global.getFloat(
-        context.contentResolver,
-        Settings.Global.ANIMATOR_DURATION_SCALE,
-        1f,
-    )
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    return StarMapBackdrop.shouldAnimate(
-        animatorDurationScale = animatorScale,
-        powerSaveMode = powerManager?.isPowerSaveMode == true,
-    )
 }
 
 private fun formatReplayTime(millis: Long): String =

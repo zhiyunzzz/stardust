@@ -2,7 +2,13 @@ package com.stardust.app.ui.starmap
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import com.stardust.app.core.theme.DormancyMode
+import com.stardust.app.core.theme.DormancyParams
+import com.stardust.app.core.theme.StarGeometryParams
+import com.stardust.app.core.theme.StarGlyphShape
+import com.stardust.app.core.theme.StarLinePattern
+import com.stardust.app.core.theme.StarfieldMath
+import com.stardust.app.core.theme.StarfieldParams
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
@@ -17,7 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Pure JVM coverage for colour resolution and density-scaled scene building. */
+/** Pure JVM coverage for colour resolution and the S8a flat-glyph scene. */
 class StarMapSceneTest {
     private val day = 24L * 60 * 60 * 1000
     private val now = 10L * day
@@ -77,7 +83,7 @@ class StarMapSceneTest {
     }
 
     @Test
-    fun buildStarMapScene_scalesWorldPositionsAndBuildsEdgesAndLabels() {
+    fun buildStarMapScene_scalesPositionsAndBuildsFlatGlyphsEdgesAndLabels() {
         val stars = listOf(
             star("r", x = 10f, y = 20f, category = "dev", constellation = "织女座"),
             star("a", x = 40f, y = 20f, parent = "r"),
@@ -91,19 +97,20 @@ class StarMapSceneTest {
         val scene = buildStarMapScene(snapshot, categories, DeepSpacePalette, densityPx = 2f)
         assertEquals(snapshot.nodes.map { it.id }, scene.stars.map { it.node.id })
         val byId = scene.stars.associateBy { it.node.id }
-        assertEquals(Offset(20f, 40f), byId.getValue("r").world)
+        val root = byId.getValue("r")
+        assertEquals(Offset(20f, 40f), root.world)
         assertEquals(Offset(80f, 40f), byId.getValue("a").world)
         assertEquals(Offset(20f, 120f), byId.getValue("b").world)
         assertEquals(Offset(80f, 120f), byId.getValue("c").world)
 
-        assertColorEquals(blue, byId.getValue("r").color)
+        // S8a paints each star with its resolved mineral/silver hue, never a
+        // near-white core or halo.
+        assertColorEquals(blue, root.color)
         assertColorEquals(StarSpectrum.Uncategorized, byId.getValue("a").color)
-        assertColorEquals(lerp(blue, Color(0xFFF4F7FC), 0.58f), byId.getValue("r").coreColor)
-
-        assertNotNull(byId.getValue("r").outerHalo)
-        assertNotNull(byId.getValue("r").innerHalo)
-        assertTrue(byId.getValue("r").breathPeriodSeconds in 2.5f..4.5f)
-        assertTrue(byId.getValue("r").orbitPeriodSeconds in 8f..12f)
+        assertEquals(root.node.coreRadiusDp * 2f, root.radiusPx, 0.001f)
+        assertEquals(1f, root.dimBrightness, 0f)
+        assertEquals(StarGlyphShape.DOT, root.shape)
+        assertTrue(scene.stars.all { it.radiusPx >= 1f })
 
         assertEquals(
             setOf(
@@ -113,12 +120,48 @@ class StarMapSceneTest {
             ),
             scene.edges.map { it.from to it.to }.toSet(),
         )
-        assertTrue(scene.edges.all { it.widthPx >= 1f })
-        assertEquals(1.5f, scene.edges.first().widthPx, 1e-3f)
+        assertEquals(StarfieldParams.Default.linkWidthDp * 2f, scene.edges.first().widthPx, 0.001f)
 
         val label = scene.labels.single()
         assertEquals("织女座", label.text)
         assertEquals(Offset(50f, 80f), label.world)
+    }
+
+    @Test
+    fun buildStarMapScene_mapsMaturityToConfiguredGeometryAndPatterns() {
+        val geometry = StarGeometryParams(
+            raw = StarGlyphShape.RING,
+            incubating = StarGlyphShape.CROSSHAIR,
+            landed = StarGlyphShape.DOT,
+        )
+        val params = StarfieldParams.Default.copy(
+            geometry = geometry,
+            orbitPattern = StarLinePattern.DASH_DOT,
+            linkPattern = StarLinePattern.DASHED,
+        )
+        val snapshot = StarRenderSnapshot.build(
+            listOf(
+                star("raw", 0f, 0f, status = StarStatus.RAW),
+                star("incubating", 10f, 0f, parent = "raw", status = StarStatus.INCUBATING),
+                star("landed", 20f, 0f, parent = "raw", status = StarStatus.LANDED),
+            ),
+            now,
+        )
+        val scene = buildStarMapScene(snapshot, categories, DeepSpacePalette, densityPx = 3f, params = params)
+        val byId = scene.stars.associateBy { it.node.id }
+        assertEquals(StarGlyphShape.RING, byId.getValue("raw").shape)
+        assertEquals(StarGlyphShape.CROSSHAIR, byId.getValue("incubating").shape)
+        assertEquals(StarGlyphShape.DOT, byId.getValue("landed").shape)
+        assertEquals(StarLinePattern.DASH_DOT, scene.orbitPattern)
+        assertEquals(StarLinePattern.DASHED, scene.linkPattern)
+
+        val defaults = buildStarMapScene(snapshot, categories, DeepSpacePalette, densityPx = 1f)
+        val defaultById = defaults.stars.associateBy { it.node.id }
+        assertEquals(StarGlyphShape.DOT, defaultById.getValue("raw").shape)
+        assertEquals(StarGlyphShape.RING, defaultById.getValue("incubating").shape)
+        assertEquals(StarGlyphShape.CROSSHAIR, defaultById.getValue("landed").shape)
+        assertEquals(StarLinePattern.SOLID, defaults.orbitPattern)
+        assertEquals(StarLinePattern.SOLID, defaults.linkPattern)
     }
 
     @Test
@@ -132,72 +175,31 @@ class StarMapSceneTest {
     }
 
     @Test
-    fun stableUnit_isDeterministicAndBounded() {
-        assertEquals(stableUnit("r:breath"), stableUnit("r:breath"))
-        for (key in listOf("r:breath", "a:orbit-phase", "b:orbit-period", "")) {
-            val value = stableUnit(key)
-            assertTrue("stableUnit($key) = $value", value >= 0f && value < 1f)
-        }
-        assertFalse(stableUnit("r:breath") == stableUnit("r:orbit-phase") && stableUnit("r:breath") == 0f)
-    }
-
-    @Test
-    fun statusOrnaments_coreMixesAndAlphaBudgets_matchDesignSystem() {
-        assertEquals(StarOrnament.NONE, StarStatus.RAW.ornament())
-        assertEquals(StarOrnament.DASHED_RING_AND_ORBIT, StarStatus.INCUBATING.ornament())
-        assertEquals(StarOrnament.SOLID_RING_AND_SPIKES, StarStatus.LANDED.ornament())
-        assertEquals(0.58f, coreMixFor(StarStatus.RAW), 0f)
-        assertEquals(0.66f, coreMixFor(StarStatus.INCUBATING), 0f)
-        assertEquals(0.78f, coreMixFor(StarStatus.LANDED), 0f)
-        assertEquals(3.2f, STAR_HALO_OUTER_RADIUS_MULTIPLIER, 0f)
-        assertEquals(1.8f, STAR_HALO_INNER_RADIUS_MULTIPLIER, 0f)
-        assertEquals(0.075f, STAR_HALO_OUTER_ALPHA, 0f)
-        assertEquals(0.30f, STAR_HALO_INNER_ALPHA, 0f)
-        assertEquals(0.22f, LINK_BASE_ALPHA, 0f)
-        assertEquals(0.10f, LINK_DIMMED_ALPHA, 0f)
-        assertTrue(LINK_DIMMED_ALPHA < LINK_BASE_ALPHA)
-
-        val snapshot = StarRenderSnapshot.build(
-            listOf(
-                star("raw", 0f, 0f, status = StarStatus.RAW),
-                star("incubating", 10f, 0f, status = StarStatus.INCUBATING),
-                star("landed", 20f, 0f, status = StarStatus.LANDED),
+    fun lineWidthClamp_keepsAtLeastOneScreenPixelInLowZoomWorldSpace() {
+        val density = 2.625f
+        val scale = StarMapViewportPolicy.MIN_SCALE
+        val params = StarfieldParams.Default
+        val scene = buildStarMapScene(
+            StarRenderSnapshot.build(
+                listOf(star("p", 0f, 0f), star("c", 20f, 0f, parent = "p")),
+                now,
             ),
-            now,
+            categories,
+            DeepSpacePalette,
+            densityPx = density,
+            params = params,
         )
-        val scene = buildStarMapScene(snapshot, categories, DeepSpacePalette, densityPx = 3f)
-        val byId = scene.stars.associateBy { it.node.id }
-        val silver = StarSpectrum.Uncategorized
-        assertColorEquals(lerp(silver, Color(0xFFF4F7FC), 0.58f), byId.getValue("raw").coreColor)
-        assertColorEquals(lerp(silver, Color(0xFFF4F7FC), 0.66f), byId.getValue("incubating").coreColor)
-        assertColorEquals(lerp(silver, Color(0xFFF4F7FC), 0.78f), byId.getValue("landed").coreColor)
-        assertNotNull(byId.getValue("incubating").outerHalo)
-        assertNotNull(byId.getValue("landed").innerHalo)
+        val worldWidth = maxOf(scene.edges.single().widthPx, 1f / scale)
+        assertEquals(1f, worldWidth * scale, 1e-5f)
+        val orbitWidth = StarfieldMath.lineWorldWidthPx(params.orbitWidthDp, density, scale)
+        assertEquals(1f, orbitWidth * scale, 1e-5f)
+        // At 1x the nominal dp widths are used (no artificial thickening).
+        assertEquals(params.linkWidthDp * density, StarfieldMath.lineWorldWidthPx(params.linkWidthDp, density, 1f), 1e-5f)
+        assertEquals(params.orbitWidthDp * density * 4f, StarfieldMath.lineScreenWidthPx(params.orbitWidthDp, density, 4f), 1e-4f)
     }
 
     @Test
-    fun opticalStrokeBudget_keepsRingsAndSpikesAtLeastOnePixelAtMinScale() {
-        val density = 3f
-        val minScale = StarMapViewportPolicy.MIN_SCALE
-        val minWorldStroke = 1f / minScale // what StarMapCanvas passes at MIN_SCALE
-
-        val ringWorld = opticalRingWorldPx(density, minWorldStroke)
-        val spikeWorld = opticalSpikeWorldPx(density, minWorldStroke)
-        assertTrue("INCUBATING ring must be >= 1px on screen at MIN_SCALE", ringWorld * minScale >= 1f)
-        assertTrue("LANDED spike must be >= 1px on screen at MIN_SCALE", spikeWorld * minScale >= 1f)
-        assertEquals(1f, ringWorld * minScale, 1e-5f)
-        assertEquals(1f, spikeWorld * minScale, 1e-5f)
-
-        // At 1x the nominal dp widths are already above 1 physical px.
-        assertEquals(0.6f * density, opticalRingWorldPx(density, 1f), 1e-6f)
-        assertEquals(0.55f * density, opticalSpikeWorldPx(density, 1f), 1e-6f)
-        // On a 1x screen the 1px guard wins over the 0.6dp / 0.55dp nominal.
-        assertEquals(1f, opticalRingWorldPx(1f, 1f), 0f)
-        assertEquals(1f, opticalSpikeWorldPx(1f, 1f), 0f)
-    }
-
-    @Test
-    fun dimmedChild_linkAlphaUsesDimBudget_andParentRemainsBright() {
+    fun dimmedChild_linkAlphaAndGlyphBrightness_followThresholdAndRamp() {
         val old = now - StarRenderSnapshot.DEFAULT_DIM_AFTER_MILLIS - 1L
         val snapshot = StarRenderSnapshot.build(
             listOf(
@@ -206,11 +208,67 @@ class StarMapSceneTest {
             ),
             now,
         )
-        assertFalse(snapshot.byId.getValue("p").isDimmed)
         assertTrue(snapshot.byId.getValue("c").isDimmed)
         assertEquals(LINK_DIMMED_ALPHA, linkAlphaFor(true), 0f)
         assertEquals(LINK_BASE_ALPHA, linkAlphaFor(false), 0f)
-        assertTrue(linkAlphaFor(true) < linkAlphaFor(false))
+        val scene = buildStarMapScene(snapshot, categories, DeepSpacePalette, densityPx = 1f)
+        val byId = scene.stars.associateBy { it.node.id }
+        assertEquals(1f, byId.getValue("p").dimBrightness, 0f)
+        assertEquals(STAR_DIM_BRIGHTNESS, byId.getValue("c").dimBrightness, 0.0001f)
+        assertEquals(LINK_DIMMED_ALPHA, scene.edges.single().baseAlpha, 0f)
+
+        val ramp = DormancyParams(mode = DormancyMode.RAMP, floor = 0.35f, exponent = 1f, windowDays = 30)
+        val rampSnapshot = StarRenderSnapshot.build(
+            listOf(
+                star("p", 0f, 0f, lastInteractedAt = now),
+                star(
+                    "c",
+                    12f,
+                    0f,
+                    parent = "p",
+                    lastInteractedAt = now - 15L * day,
+                ),
+            ),
+            now,
+            dormancy = ramp,
+        )
+        val rampScene = buildStarMapScene(rampSnapshot, categories, DeepSpacePalette, densityPx = 1f)
+        val rampById = rampScene.stars.associateBy { it.node.id }
+        assertEquals(0.675f, rampById.getValue("c").dimBrightness, 0.0001f)
+        assertEquals(1f, rampById.getValue("p").dimBrightness, 0f)
+        // RAMP links/edges follow the continuous child brightness; they must
+        // not stay at the undimmed 0.22 budget just because isDimmed is a
+        // binary "strictly after 30 days" flag.
+        assertEquals((LINK_BASE_ALPHA + LINK_DIMMED_ALPHA) / 2f, rampScene.edges.single().baseAlpha, 0.0001f)
+        assertEquals((LINK_HIGHLIGHT_ALPHA + LINK_DIM_HIGHLIGHT_ALPHA) / 2f, linkHighlightAlphaFor(0.675f), 0.0001f)
+
+        val atDue = StarRenderSnapshot.build(
+            listOf(
+                star("p", 0f, 0f, lastInteractedAt = now),
+                star("c", 12f, 0f, parent = "p", lastInteractedAt = now - 30L * day),
+            ),
+            now,
+            dormancy = ramp,
+        )
+        assertFalse("isDimmed keeps its strict-after-30-days meaning", atDue.byId.getValue("c").isDimmed)
+        val atDueScene = buildStarMapScene(atDue, categories, DeepSpacePalette, densityPx = 1f)
+        assertEquals(LINK_DIMMED_ALPHA, atDueScene.edges.single().baseAlpha, 0.0001f)
+        val pastDue = StarRenderSnapshot.build(
+            listOf(
+                star("p", 0f, 0f, lastInteractedAt = now),
+                star("c", 12f, 0f, parent = "p", lastInteractedAt = now - 30L * day - 1L),
+            ),
+            now,
+            dormancy = ramp,
+        )
+        assertTrue(pastDue.byId.getValue("c").isDimmed)
+        assertEquals(
+            LINK_DIMMED_ALPHA,
+            buildStarMapScene(pastDue, categories, DeepSpacePalette, densityPx = 1f).edges.single().baseAlpha,
+            0.0001f,
+        )
+        assertEquals(LINK_HIGHLIGHT_ALPHA, linkHighlightAlphaFor(1f), 0f)
+        assertEquals(LINK_DIM_HIGHLIGHT_ALPHA, linkHighlightAlphaFor(STAR_DIM_BRIGHTNESS), 0f)
     }
 
     private fun star(

@@ -1,25 +1,28 @@
 # PROGRESS — 星记（Stardust）
 
-- **Current State**：`main`；在 `71886ae` 之上已提交本轮 S7 Gate 2 收口修复与文档（`git log -1`）；**S1a–S6 已通过 Gate 2；S7 已实现、真机复验通过、只读复审 PASS（0 Blocker），现停在 S7 Gate 2 等人类验收**；未进入 S8。
-- **Completed Slices**：S1a `1b71d2b`+`72975f7`；S1b `b5932cd`+`514e3fe`；S1c `6cf47c8`+`8e63b16`；S2a `74f750f`+`d3ca1da`；S2b `aab03e0`+`c9624d3`；S3 `5bb610f`+`cdf713f`；S4 `0d11e37`；S5 `7adb006`+`a7be4e5`；S6 `9d47b6e`（均 Gate 2 PASS）。
-- **S7 已提交范围**：`714e213`（Ktor CIO 内嵌 LAN 服务/前台服务/一次性 PIN/Cookie/Host-Origin-Referer/CSP/静态白名单/SSE Hub/Room 乐观锁）；`71886ae`（离线 Web 工作台三栏 UI、360dp 抽屉、设置入口与状态卡片）。
-- **S7 Gate 2 收口修复（本轮提交）**：
-  - `LanStarMutationService.kt`：多字段单次 PATCH 的 Room 写入合并为一次 `starDao.update(updated)`，`version = current.version + 1` 仅 +1，`landedAt` 保持原 CASE 语义，父星/删除/重燃守卫不动；补 `RoomLanStarStoreTest.kt` 4 测。
-  - `LanHttpServer.kt`：`readBoundedBody` 不再等 EOF（keep-alive 浏览器登录卡住根因）；无 `Content-Length` → 411、>128KiB → 413、读体超时 5s → 408；补 `LanHttpBodyReadTest.kt` 3 测（真实 CIO 回环 socket）。
-  - `style.css` / `app.js`：全局 `tnum`；离线「重连中」文字与状态点转 danger；≤960 窄屏顶栏精简；登录/登出异常恢复按钮与回到 PIN 视图。
-- **Tests（纯 JVM；累计新增）**：S6 导出/导入/列表/回放/视口测试 34 项；S7 `LanSecurityTest`、`LanNetworkResolverTest`、`LanPortBinderTest`、`LanStarMutationServiceTest`、`RoomLanStarStoreTest`(4)、`LanHttpBodyReadTest`(3)。
-- **Verification（2026-12-24，`JAVA_HOME=C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot`，`ANDROID_HOME=D:\Android\Sdk`）**：
-  - `./gradlew.bat testDebugUnitTest assembleDebug lintDebug --console=plain --no-daemon` → **BUILD SUCCESSFUL in 2m16s**；`testDebugUnitTest` **42 suites / 261 tests / 0 failures / 0 errors / 0 skipped**；`assembleDebug` 通过（APK 17,030,115 bytes，UP-TO-DATE）；`lintDebug` **0 error / 3 warning**（OldTargetApi / AndroidGradlePluginVersion / NewerVersionAvailable）。
-  - `node --check app/src/main/assets/web/app.js`、`git diff --check` 通过。
-- **真机烟雾（vivo V2279A `10AD5N2B0Z000SS`，Android 13/API33/360dp；安装 `installDebug`）**：
-  - 只读/未授权：`/api/health` 200 带安全头；无 Cookie `/api/snapshot` 401；错 Host 403 `INVALID_HOST`；错/缺 Origin 403 `INVALID_ORIGIN`；静态 `/`、`/style.css`、`/app.js` 200 带 CSP + `no-store`；路径穿越 404。
-  - 登录：一次性 6 位 PIN，`login` 响应无 Cookie 值/无 token；Set-Cookie `HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`；PIN 用后重放 401。
-  - HTTP 写入：`POST /api/stars` RAW → v1；两字段 PATCH → v2（单次 +1，`updatedAt/lastInteractedAt` 前进）；过期 `expectedVersion=1` → **409 `VERSION_CONFLICT`**，含 `actualVersion=2` 与最新 `serverSnapshot`（v2、正文/时间戳一致），随后 GET 未被部分写入。
-  - 浏览器：vivo 浏览器真实打开 `http://10.198.206.102:8765`，PIN 解锁后加载工作台；360dp 抽屉显示列表/搜索/新建；选中星点 → 编辑追加 `UI` → 保存 → 页面 `base v3`、`已保存 v3`，DB 核对 v3 与时间戳推进。
-  - PIN 重置/SSE：设置页重置（gen3→gen4）立即吊销旧 Cookie（旧会话 GET 401）并断开活跃 SSE（拿到 EOF/chunk `0`）；新 PIN 立即可登录；停止服务后 `LanServerService` 不存在、8765 无 LISTEN；logcat 无 FATAL/ANR。
-  - 测毕 `pm clear` 恢复：DB 0 stars / 0 categories / 0 focus_sessions，`shared_prefs` 空，`POST_NOTIFICATIONS` 已收回；`airplane_mode_on=0`、`zen_mode=0`、旋转 1/0、`screen_brightness_mode=1`、`lock=NONE`、8765 无监听。
-- **Review（plan-reviewer，只读）**：第 1 轮对 `71886ae` **PASS（0 Blocker）**；本轮 delta 复审 **PASS（0 Blocker）**，确认合并写只 +1、请求体读取修复与测试、Web 收口有效。审查者未自行复跑 Gradle/真机；上述三命令与真机证据均由主 Agent 实跑。
-- **Known Issues / Constraints（带入 S7 Gate 2；均非阻塞）**：
-  - `NOT_RUN`：真机仅 Android 13/API33，API 34+ 前台服务类型/通知/后台限制未实测；`assembleRelease` / R8 keep 未运行，发布混淆前需核验 Ktor CIO 引擎与 LAN 服务/反射 keep 规则；桌面 1280px 三栏视觉未用实体桌面浏览器实测（PC 无法直连手机热点 WiFi；仅静态 CSS 复核 + 手机浏览器 360dp 抽屉实测）；SSE 长跑（15s 心跳）、断线重连/离线 UI、慢客户端/多客户端压力未真机长期验证；离线/主题/冲突 UI 未逐项点测。
-  - 复审 Minor：并发第二个 `ACTION_START` 与 `isShuttingDown` 非 `@Volatile` 的残留风险；`showPinView` 不清草稿/冲突/选中态；保存/重燃/删除/新建/bootstrap 缺 try-catch；登录 catch 包住快照/SSE（已消费 PIN 后同步失败需刷新重试）；SSE `send` 无写超时；`readBoundedBody` 未显式拒绝负 Content-Length 且 chunked 一律 411；静态白名单/CSP/停止同步吊销/SSE 踢出缺自动化测试；≤960 隐藏锁定入口（窄窗可选后续放入抽屉）。旧 S4–S6 迁移 Minor 仍未扩大处理。
-- **Next Exact Step**：等待人类对 **S7 Gate 2** 验收；通过前不进入 S8、不改上列 Minor；下一轮指令到达后先读本文件与 `docs/plans/2026-12-23-s6-explore-export.md`、`s7.md`。
+- **Current State**：`main`，HEAD `ba11ccf`（品牌切换已提交）；S1–S7 已封版。S8a 渲染引擎与热路径优化完成，人类已确认性能门限通过（以新版 `dumpsys gfxinfo` 的 `Janky frames` 为主口径）；plan-reviewer 终审 PASS，准备按显式文件列表提交 S8a（排除两图标 XML）。未进入 S8b，未改 Room schema / AGENTS.md / 依赖 / 四套主题预设。
+- **完成切片**：S8a 已落盘：`StarfieldMath`（L0/L1/L2 视差、取模、阻尼、tuning、暗化 RAMP）、`StarfieldResources`（256×256 预染 alpha 纹理 + `ImageShader` Repeated + `FilterQuality.None`；L1 9 桶平铺 `drawPoints`）、`StarfieldLayers`、`StarfieldSystemMode`；`StarMapCanvas`（L0→L1→刻度→连线→图元/标签，无 halo/呼吸/粒子）、`StarMapScene` 成熟度图元（圆点/空心测绘环/十字准星）、`StarRenderSnapshot`/`StarDimRefresh` 连续暗化与 6h 重算；专注与回放迁入新渲染器并统一夜视整页外观。品牌提交 `ba11ccf chore(brand): rename display name from 星屑 to 星记`（13 files, +28/-28；Stardust 代号/包名/数据未改，Web 端「星记」为合并字标）。
+- **热路径优化**：
+  - `StarMapCanvas.kt`：`remember` 缓存 79 个刻度及全部标签 `TextLayoutResult`，帧内只 `drawText(layoutResult, topLeft)`；`TickLineBatch` 预分配 + native `drawLines`；新增可选 `viewportState` 供动态星图延迟读取相机。
+  - `StarfieldResources.kt`：L0 预烘焙普通/夜视 alpha 蒙版并复用 Paint/Shader；L1 预平铺 `drawPoints`。
+  - `StardustSky.kt`：三色渐变 `remember` 烘焙为 1×256 纹理，不再每帧构建 `Brush.verticalGradient` 全屏 shader；零 alpha 径向星云跳过；夜视等色走纯色分支。
+  - `StarMapScreen.kt`：相机存为 `MutableState<StarMapViewport?>`，`derivedStateOf` 驱动 `viewportState` / `fitAllVisible`，拖动只触发画布无效化而不重组整屏；手势/适应/双击/详情均读最新状态。
+  - 诊断用 A/B 掩码与 FAB no-blur 临时改动均已还原，源码无诊断残留。
+- **验证（2026-12-24，最终源码）**：`gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease -Pksp.incremental=false --console=plain` → **BUILD SUCCESSFUL in 1m 9s**（exit 0，109 tasks，19 executed）。
+  - 单测：**42 suites / 279 tests / 0 failures / 0 errors / 0 skipped**。
+  - `lintDebug`：**0 errors / 6 warnings**（OldTargetApi、Gradle/AGP 更新提示、NewerVersionAvailable、MonochromeLauncherIcon ×2、`StarfieldResources.kt:235` UseKtx）。
+  - APK：debug 17,662,259 B；release unsigned 11,830,666 B；调试 keystore 重签 release 11,849,417 B（v2/v3）已装回备用机（`lastUpdateTime=2026-12-24 20:35:38`）。
+- **真机性能（vivo V2279A，`-s 10AD5N2B0Z000SS`，Android 13/API33，1080×2388，480dpi=360dp，60Hz）**：
+  - 方法学：`input swipe` 不带 `touchscreen` 或单向拖动会很快顶到 `clampOffset` 不再重绘，均无效；有效样本为 Fit All (936,2190) 后以 `input touchscreen swipe 540 1350 540 1750 600` 上下往返交替 60 秒。
+  - 优化前正式版（有效 60s）：2912 帧，janky 8.93%，p95 36ms（p50 28ms）；GPU p50 20 / p95 25ms。
+  - 候选 1（仅 `StardustSky`）：2997 帧，janky 3.17%，p95 22ms（p50 18ms）；GPU p50 10 / p95 11ms。
+  - **最终源码通过口径（新版 `dumpsys gfxinfo` / `Janky frames`）**：第 1 次 2852 帧，**janky 2.56%**、**p50 16 / p90 19 / p95 20 / p99 34ms**，GPU **p50 7 / p90 10 / p95 10 / p99 12ms**；第 2 次 2746 帧，**janky 1.46%**、**p50 16 / p90 18 / p95 19 / p99 23ms**，GPU p50 7 / p90 9 / p95 10 / p99 11ms。legacy 口径为 5.68% / 3.64%，不作为主口径。
+  - 稳态空闲 60 秒：**0 帧**。交互回归：往返拖动、Fit All 复位并隐藏按钮、双击复位、点选星点打开详情均通过；双指捏合仍 `MANUAL_PENDING`（adb 无法注入多点触控，不伪造数据）。
+- **Gate 2 真机补测（最终 release）**：
+  - S5 专注：准备页开启暗红夜视 → 开始锁机专注 → 计时 24:30→24:23→…→23:30 连续递减；激活态关闭夜视恢复普通白字、再开启恢复暗红且计时继续；提前结束确认 → 结算「专注已提前结束，计划 25 分钟，实际 2 分钟」→ 返回星图恢复普通主题，锁机解除。
+  - 夜视像素统计（1080×2388 整屏，应用内容区 y=84..2387 / 1080×2304，两张独立截图）：近中性白 `min(R,G,B)>=180` **0**；浅中性灰 `max-min<=24 且 max>=110` **0**；`G>R 或 B>R` **0**；`G>R 且 B>R` **0**；最大通道值 202，均值 RGB 约 (8.23,2.79,2.69)。顶部 y=0..83 的 84px 为系统黑色状态栏留白（像素 7,8,11），不计入应用内容。
+  - S6 星轨回放：自动从 0→100% 播放，0%→100% 星数按快照 1/3→3/3；拖动进度条到 53% 即暂停、时间戳与星数更新为 2/3，暂停等待保持 53% 不动；点播放继续；系统动画缩放置 0 后回放冻结在 8%（两次 dump 一致），底部提示「系统减动效或省电已开启：回放冻结，可用滑块手动拖动。」，冻结态拖滑块到 74% 快照仍可回看（2/3 颗）；恢复动画缩放为 1 后提示复原，点播放继续到 100% 并出现「重播」。
+- **Review**：上一轮 plan-reviewer 复审 BLOCKED（3 必改：非 S8a 图标 CRLF、tmp 清理、Gate 2 证据缺口）；现已清理 `tmp/`、补齐夜视像素与 S5/S6 回归，两图标 CRLF 按人类指示跳过并从 S8a 提交排除；**本轮终审 PASS（无新增硬阻断；捏合 MANUAL_PENDING 按人类指示保留）**。
+- **非阻断项（留 S8b）**：`StardustGlassAddButton.kt` 仍有硬编码白尘/高光/十字，S5 专注激活时按钮不可见故不阻断 S8a；S8b 启用 Night Vision 预设后星图首页会暴露，必须接入夜视色板。另 `StarMapCanvas.kt` 在组合期读 `viewportState?.value` 仍重组自身（不再重组整屏）；`tickScale` 作 key 在捏合时会重建刻度列表，捏合路径 `MANUAL_PENDING`。夜视弱字对比度残余 `#A84440`/`#834B47` 仅见 `Color.kt` token 定义，页面经 palette 消费，留 S8b 校准核销。
+- **清理与只读核销**：测试 3 星经 UI 创建并用于 S5/S6 回归；`pm clear com.stardust.app` 后临时装 debug 用 `run-as` 拉库核对 **stars=0 / categories=0 / focus_sessions=0**、`pragma integrity_check=ok`；已重装最终重签 release，首屏「星记 · 0 颗星」空态，`animator_duration_scale=1`、`airplane_mode_on=0`、`screen_off_timeout=30000` 均已恢复。`tmp/` 临时截图/日志/DB/APK/trace 已全部删除，`git status` 无任何临时文件；按明确文件列表暂存，不 `git add -A`，不提交两个图标 XML 的 CRLF 差异。S7 `71886ae` 与 PROGRESS 端到端记录存在；图标分支 `84f4825` 已并入 `80796ff`（仅 3 个图标资源），S8a 未混入图标逻辑。
+- **Next Exact Step**：按显式文件列表提交 `feat(starmap): add layered starfield parallax renderer (S8a)`（含 PROGRESS，排除两图标 XML；不 `git add -A`、不 push），汇报 commit/status/验收摘要后停等人类放行 S8b。

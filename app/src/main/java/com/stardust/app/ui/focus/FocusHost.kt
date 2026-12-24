@@ -59,6 +59,7 @@ import com.stardust.app.focus.startFocusLockTaskIfNeeded
 import com.stardust.app.focus.stopFocusLockTaskIfNeeded
 import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.StarRenderSnapshot
+import com.stardust.app.ui.starmap.StarfieldSystemMode
 import com.stardust.app.ui.theme.DeepSpacePalette
 import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StardustTheme
@@ -78,13 +79,13 @@ internal fun FocusHost(
     state: FocusUiState,
     snapshot: StarRenderSnapshot,
     categories: List<CategoryEntity>,
-    motionTimeNanos: Long,
-    motionEnabled: Boolean,
+    systemMode: StarfieldSystemMode,
     modifier: Modifier = Modifier,
 ) {
     val phase = state.phase
     val active = state.active
     if (phase == FocusPhase.IDLE) return
+    val motionEnabled = systemMode.motionEnabled
 
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -266,29 +267,36 @@ internal fun FocusHost(
             }
             FocusPhase.ACTIVE, FocusPhase.ESCAPE_CONFIRM -> {
                 if (active != null) {
-                    FocusActiveScreen(
-                        active = active,
-                        snapshot = snapshot,
-                        categories = categories,
-                        motionTimeNanos = motionTimeNanos,
-                        motionEnabled = motionEnabled,
-                        dimmed = dimmed,
-                        nowElapsedMillis = nowElapsed,
-                        onToggleNightVision = controller::toggleNightVision,
-                        onRequestEscape = controller::requestEscapeConfirm,
-                        shift = motionShift,
-                    )
-                }
-                if (phase == FocusPhase.ESCAPE_CONFIRM && active != null) {
-                    FocusEscapeConfirmOverlay(
-                        elapsedMillis = active.elapsedMillis(nowElapsed),
-                        onCancel = {
-                            lastInteractionElapsed = controller.nowElapsedMillis()
-                            controller.cancelEscapeConfirm()
-                        },
-                        onConfirm = { controller.confirmEndEarly() },
-                        confirming = false,
-                    )
+                    // S5 night vision is a full-page appearance: the countdown,
+                    // controls, sky and escape dialog all read the dark-red
+                    // palette while the session is active. Ending the session
+                    // drops this wrapper and restores the stored appearance.
+                    StardustTheme(nightVision = active.nightVision) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            FocusActiveScreen(
+                                active = active,
+                                snapshot = snapshot,
+                                categories = categories,
+                                systemMode = systemMode,
+                                dimmed = dimmed,
+                                nowElapsedMillis = nowElapsed,
+                                onToggleNightVision = controller::toggleNightVision,
+                                onRequestEscape = controller::requestEscapeConfirm,
+                                shift = motionShift,
+                            )
+                            if (phase == FocusPhase.ESCAPE_CONFIRM) {
+                                FocusEscapeConfirmOverlay(
+                                    elapsedMillis = active.elapsedMillis(nowElapsed),
+                                    onCancel = {
+                                        lastInteractionElapsed = controller.nowElapsedMillis()
+                                        controller.cancelEscapeConfirm()
+                                    },
+                                    onConfirm = { controller.confirmEndEarly() },
+                                    confirming = false,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             FocusPhase.METEOR -> {

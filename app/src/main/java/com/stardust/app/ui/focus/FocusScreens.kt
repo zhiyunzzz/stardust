@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +66,7 @@ import com.stardust.app.ui.starmap.SectionLabel
 import com.stardust.app.ui.starmap.StarMapCanvas
 import com.stardust.app.ui.starmap.StarMapViewportPolicy
 import com.stardust.app.ui.starmap.StarRenderSnapshot
+import com.stardust.app.ui.starmap.StarfieldSystemMode
 import com.stardust.app.ui.starmap.parseCategoryColorHex
 import com.stardust.app.ui.theme.NightVisionPalette
 import com.stardust.app.ui.theme.StardustTheme
@@ -174,7 +174,7 @@ internal fun FocusSetupSheet(
                     selectedBadge = true,
                 )
                 InlineNote(
-                    text = "夜视只将星点光谱压低到暗红，界面保持曜石炭黑。",
+                    text = "暗红夜视会把星图与专注界面统一压入暗红光系。",
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                 )
             }
@@ -283,7 +283,7 @@ internal fun FocusPreflightScreen(
                     NightVisionBadge("暗红夜视")
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "已启用 · 开始后仅星点转入暗红光谱",
+                        text = "已启用 · 开始后整页转入暗红光系",
                         style = StardustType.bodyCompact,
                         color = colors.textSecondary,
                         modifier = Modifier.weight(1f),
@@ -381,8 +381,7 @@ internal fun FocusActiveScreen(
     active: ActiveFocus,
     snapshot: StarRenderSnapshot,
     categories: List<CategoryEntity>,
-    motionTimeNanos: Long,
-    motionEnabled: Boolean,
+    systemMode: StarfieldSystemMode,
     dimmed: Boolean,
     nowElapsedMillis: Long,
     onToggleNightVision: () -> Unit,
@@ -408,7 +407,6 @@ internal fun FocusActiveScreen(
         val bounds = StarMapViewportPolicy.contentBounds(snapshot.nodes, densityPx)
         StarMapViewportPolicy.defaultViewport(bounds, activeRect)
     }
-    val motionState = rememberUpdatedState(motionTimeNanos)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -431,8 +429,7 @@ internal fun FocusActiveScreen(
                 categories = categories,
                 viewport = activeViewport,
                 canvasSize = activeSize,
-                motionTimeNanos = motionState,
-                motionEnabled = motionEnabled,
+                systemMode = systemMode,
                 nightVisionStars = active.nightVision,
                 modifier = Modifier.fillMaxSize(),
             )

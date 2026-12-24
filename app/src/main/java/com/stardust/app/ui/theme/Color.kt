@@ -2,7 +2,8 @@ package com.stardust.app.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import kotlin.math.pow
+import androidx.compose.ui.graphics.toArgb
+import com.stardust.app.core.theme.StarfieldMath
 
 /**
  * Semantic colour tokens for the Stardust "quiet night sky" visual language.
@@ -112,31 +113,9 @@ object StarSpectrum {
  *  3. t = ((L - 0.30) / 0.42).coerceIn(0, 1);
  *  4. R = lerp(0.549, 0.796, t), G = lerp(0.247, 0.435, t), B = lerp(0.227, 0.408, t).
  *
- * Linearization matters: without it all six mineral colours would collide in
- * the narrow warm-brown band. The result keeps them distinguishable across
- * #8C3F3A..#CB6F68. Alpha is preserved so opacity overlays still work.
+ * The actual conversion lives in pure [StarfieldMath.nightVisionArgb] so the
+ * starfield layers and the theme use one quantized mapping. Linearization
+ * matters: without it all six mineral colours would collide in the narrow
+ * warm-brown band (#8C3F3A..#CB6F68). Alpha is preserved.
  */
-fun nightVisionStarColor(color: Color): Color {
-    val luminance = 0.2126 * linearizeSrgb(color.red) +
-        0.7152 * linearizeSrgb(color.green) +
-        0.0722 * linearizeSrgb(color.blue)
-    val t = ((luminance - 0.30) / 0.42).coerceIn(0.0, 1.0)
-    return Color(
-        red = lerpDouble(140.0 / 255.0, 203.0 / 255.0, t).toFloat(),
-        green = lerpDouble(63.0 / 255.0, 111.0 / 255.0, t).toFloat(),
-        blue = lerpDouble(58.0 / 255.0, 104.0 / 255.0, t).toFloat(),
-        alpha = color.alpha,
-    )
-}
-
-private fun linearizeSrgb(channel: Float): Double {
-    val value = channel.toDouble()
-    return if (value <= 0.04045) {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).pow(2.4)
-    }
-}
-
-private fun lerpDouble(start: Double, stop: Double, fraction: Double): Double =
-    start + (stop - start) * fraction
+fun nightVisionStarColor(color: Color): Color = Color(StarfieldMath.nightVisionArgb(color.toArgb()))

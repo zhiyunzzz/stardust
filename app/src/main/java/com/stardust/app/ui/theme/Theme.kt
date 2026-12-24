@@ -30,9 +30,8 @@ object StardustTheme {
  * every Material colour role is mapped onto our own palette, and screens use
  * [StardustTheme.colors] / [StardustType] directly for precise control.
  *
- * @param nightVision preview-only full-page dark-red palette. Production S5
- *   keeps this obsidian theme and applies night vision to star spectra and the
- *   compact status badge only.
+ * @param nightVision full-page dark-red palette. Preview rendering and active
+ *   S5 focus sessions share this single appearance path.
  */
 @Composable
 fun StardustTheme(

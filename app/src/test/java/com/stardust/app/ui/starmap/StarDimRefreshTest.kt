@@ -1,5 +1,7 @@
 package com.stardust.app.ui.starmap
 
+import com.stardust.app.core.theme.DormancyMode
+import com.stardust.app.core.theme.DormancyParams
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
 import org.junit.Assert.assertEquals
@@ -102,4 +104,31 @@ class StarDimRefreshTest {
         updatedAt = last,
         lastInteractedAt = last,
     )
+
+    @Test
+    fun rampRefresh_isCappedAtSixHours_andStopsAtTheFloorBoundary() {
+        val now = 100L * day
+        val ramp = DormancyParams(mode = DormancyMode.RAMP, floor = 0.35f, exponent = 1f, windowDays = 30)
+        val far = star("far", last = now - 10L * day) // due = now + 20 days
+        val farSnapshot = StarRenderSnapshot.build(listOf(far), now, dormancy = ramp)
+        assertEquals(now + StarDimRefresh.RAMP_REFRESH_INTERVAL_MILLIS, StarDimRefresh.nextRefreshAt(farSnapshot))
+        assertEquals(StarDimRefresh.RAMP_REFRESH_INTERVAL_MILLIS, StarDimRefresh.delayMillis(farSnapshot))
+
+        val nearing = star("nearing", last = now - 30L * day + 2L * 60 * 60 * 1000) // due = now + 2h
+        val nearingSnapshot = StarRenderSnapshot.build(listOf(nearing), now, dormancy = ramp)
+        assertEquals(now + 2L * 60 * 60 * 1000, StarDimRefresh.nextRefreshAt(nearingSnapshot))
+        assertEquals(2L * 60 * 60 * 1000, StarDimRefresh.delayMillis(nearingSnapshot))
+
+        val atFloor = StarRenderSnapshot.build(
+            listOf(star("nearing", last = now - 30L * day + 2L * 60 * 60 * 1000)),
+            now + 2L * 60 * 60 * 1000,
+            dormancy = ramp,
+        )
+        assertNull("RAMP is at floor after 30 days; no more frame is needed", StarDimRefresh.nextRefreshAt(atFloor))
+        assertNull(StarDimRefresh.delayMillis(atFloor))
+
+        val bypass = StarRenderSnapshot.build(listOf(far), now, applyDimming = false, dormancy = ramp)
+        assertNull(StarDimRefresh.nextRefreshAt(bypass))
+        assertNull(StarDimRefresh.delayMillis(bypass))
+    }
 }

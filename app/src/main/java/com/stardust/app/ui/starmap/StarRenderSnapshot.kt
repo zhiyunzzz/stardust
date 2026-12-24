@@ -2,10 +2,11 @@ package com.stardust.app.ui.starmap
 
 import androidx.compose.runtime.Immutable
 import com.stardust.app.core.layout.StarAutoLayout
+import com.stardust.app.core.theme.DormancyParams
+import com.stardust.app.core.theme.StarSizeParams
+import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
-import kotlin.math.ln
-import kotlin.math.min
 
 /** Normalized world-space position used by the star-map renderer. */
 @Immutable
@@ -45,6 +46,8 @@ data class StarRenderNode(
     val posY: Float,
     val isManualPos: Boolean,
     val dimDueAtMillis: Long? = null,
+    /** Effective glyph brightness for the current dormancy mode (1 = full). */
+    val dimBrightness: Float = 1f,
 ) {
     /** Star-size tier from DESIGN_SYSTEM.md §6.1: Lv.0 / Lv.1 / Lv.2 / Lv.3. */
     val sizeLevel: Int
@@ -76,6 +79,7 @@ data class StarRenderSnapshot(
      */
     val brokenLinkChildIds: Set<String>,
     val generatedAtMillis: Long,
+    val dormancy: DormancyParams = DormancyParams(),
 ) {
     val isEmpty: Boolean get() = nodes.isEmpty()
 
@@ -94,8 +98,6 @@ data class StarRenderSnapshot(
         const val MIN_CONSTELLATION_DESCENDANTS = 3
 
         const val MAX_CORE_RADIUS_DP: Float = 11.5f
-        private const val BASE_CORE_RADIUS_DP = 3.0
-        private const val RADIUS_PER_LN = 2.85
         private const val ELLIPSIS = "\u2026"
 
         /**
@@ -111,6 +113,8 @@ data class StarRenderSnapshot(
             nowMillis: Long,
             dimAfterMillis: Long = DEFAULT_DIM_AFTER_MILLIS,
             applyDimming: Boolean = true,
+            dormancy: DormancyParams = DormancyParams(),
+            starSize: StarSizeParams = StarSizeParams(),
         ): StarRenderSnapshot {
             if (stars.isEmpty()) {
                 return StarRenderSnapshot(
@@ -119,6 +123,7 @@ data class StarRenderSnapshot(
                     byId = emptyMap(),
                     brokenLinkChildIds = emptySet(),
                     generatedAtMillis = nowMillis,
+                    dormancy = dormancy,
                 )
             }
 
@@ -240,6 +245,18 @@ data class StarRenderSnapshot(
                 } else {
                     null
                 }
+                val dimBrightness = if (dimDue == null) {
+                    1f
+                } else {
+                    StarfieldMath.dimBrightness(
+                        nowMillis = nowMillis,
+                        lastInteractedAtMillis = star.lastInteractedAt,
+                        dimAfterMillis = dimAfterMillis,
+                        applyDimming = applyDimming,
+                        isRawLeaf = rawLeaf,
+                        dormancy = dormancy,
+                    )
+                }
                 nodes.add(
                     StarRenderNode(
                         id = star.id,
@@ -251,12 +268,13 @@ data class StarRenderSnapshot(
                         status = star.status,
                         depth = depth[index],
                         descendantCount = descendants,
-                        coreRadiusDp = coreRadiusDpFor(descendants),
+                        coreRadiusDp = StarfieldMath.starRadiusDp(descendants, starSize),
                         isDimmed = dimDue != null && nowMillis > dimDue,
                         posX = position.x,
                         posY = position.y,
                         isManualPos = star.isManualPos,
                         dimDueAtMillis = dimDue,
+                        dimBrightness = dimBrightness,
                     ),
                 )
             }
@@ -281,14 +299,13 @@ data class StarRenderSnapshot(
                 byId = byId,
                 brokenLinkChildIds = broken,
                 generatedAtMillis = nowMillis,
+                dormancy = dormancy,
             )
         }
 
         /** `min(11.5, 3.0 + 2.85 * ln(1 + n))`, DESIGN_SYSTEM.md §6.1. */
         fun coreRadiusDpFor(descendantCount: Int): Float {
-            val safeCount = descendantCount.coerceAtLeast(0)
-            val raw = BASE_CORE_RADIUS_DP + RADIUS_PER_LN * ln(1.0 + safeCount)
-            return min(MAX_CORE_RADIUS_DP.toDouble(), raw).toFloat()
+            return StarfieldMath.starRadiusDp(descendantCount)
         }
 
         /**
