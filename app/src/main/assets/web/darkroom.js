@@ -270,7 +270,7 @@
 
   function rgba(hex, alpha) {
     var c = Core.parseHexColor(hex);
-    if (!c) return 'rgba(232,234,238,' + alpha + ')';
+    if (!c) return 'rgba(233,235,239,' + alpha + ')';
     return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + alpha + ')';
   }
 

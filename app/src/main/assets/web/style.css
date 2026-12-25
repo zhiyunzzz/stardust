@@ -1,12 +1,12 @@
 :root {
-  --bg-canvas: #07080B;
-  --bg-rail: #101218;
-  --bg-surface: #15171E;
-  --text-primary: #E8EAEE;
-  --text-secondary: #8B92A0;
-  --text-muted: #5C6370;
-  --border-subtle: rgba(232, 234, 238, 0.08);
-  --border-strong: rgba(232, 234, 238, 0.16);
+  --bg-canvas: #050607;
+  --bg-rail: #101216;
+  --bg-surface: #16181E;
+  --text-primary: #E9EBEF;
+  --text-secondary: #969DAA;
+  --text-muted: #7E8694;
+  --border-subtle: #FFFFFF12;
+  --border-strong: #FFFFFF24;
   --danger-border: #A84440;
   --danger-text: #CC625D;
   --star-default: #D8DCE4;
@@ -865,7 +865,7 @@ button, input, select, textarea {
     position: fixed;
     inset: var(--space-bar) 0 0 0;
     z-index: 20;
-    background: rgba(7, 8, 11, 0.72);
+    background: rgba(5, 6, 7, 0.72);
   }
   .panel-row {
     grid-template-columns: 1fr;

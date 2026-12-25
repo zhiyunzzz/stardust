@@ -309,6 +309,28 @@ class StardustExportTest {
     }
 
     @Test
+    fun offlineHtml_tracksTheObsidianPaletteAndDropsRetiredValues() = runBlocking {
+        val artifact = OfflineHtmlExportAdapter().export(request())
+        val css = artifact.content.substringAfter("<style>").substringBefore("</style>")
+        assertTrue(css.contains("background:#050607"))
+        assertTrue(css.contains("color:#E9EBEF"))
+        assertTrue(css.contains("color:#969DAA"))
+        assertTrue(css.contains("color:#7E8694"))
+        assertTrue(css.contains("background:#16181E"))
+        assertTrue(css.contains("background:#101216"))
+        assertTrue(css.contains("#FFFFFF12"))
+        assertTrue(css.contains("#FFFFFF24"))
+        // The template's own ink must not reuse the safeCssColor fallback hex.
+        assertFalse(css.contains("#758196"))
+        for (retired in listOf(
+            "#07080B", "#101218", "#15171E", "#E8EAEE", "#8B92A0", "#C7CBD3",
+            "rgba(255,255,255,.0",
+        )) {
+            assertFalse("retired value $retired still in the export template", css.contains(retired))
+        }
+    }
+
+    @Test
     fun jsonBackupAdapter_roundTripsThroughCodec() = runBlocking {
         val artifact = JsonBackupExportAdapter().export(
             request(
