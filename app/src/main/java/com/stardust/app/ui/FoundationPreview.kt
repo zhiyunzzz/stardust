@@ -79,7 +79,7 @@ private fun StardustFoundationScreen(modifier: Modifier = Modifier) {
 @Preview(
     name = "Foundation - Deep Space",
     showBackground = true,
-    backgroundColor = 0xFF07080B,
+    backgroundColor = 0xFF050607, // mirrors DeepSpacePalette.backgroundTop
     widthDp = 360,
     heightDp = 760,
 )

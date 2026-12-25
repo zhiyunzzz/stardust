@@ -117,22 +117,22 @@
             "canvas": {
               "$ref": "#/$defs/hex",
               "title": "画布底",
-              "default": "#07080B"
+              "default": "#050607"
             },
             "top": {
               "$ref": "#/$defs/hex",
               "title": "背景上层",
-              "default": "#07080B"
+              "default": "#050607"
             },
             "mid": {
               "$ref": "#/$defs/hex",
               "title": "背景中层",
-              "default": "#090A0E"
+              "default": "#08090C"
             },
             "bottom": {
               "$ref": "#/$defs/hex",
               "title": "背景下层",
-              "default": "#0B0D12"
+              "default": "#0B0D11"
             }
           }
         },
@@ -148,17 +148,17 @@
             "sheet": {
               "$ref": "#/$defs/hex",
               "title": "面板/侧栏",
-              "default": "#101218"
+              "default": "#101216"
             },
             "elevated": {
               "$ref": "#/$defs/hex",
               "title": "抬升表面/卡片",
-              "default": "#15171E"
+              "default": "#16181E"
             },
             "scrim": {
               "$ref": "#/$defs/hexAlpha",
               "title": "遮罩叠层",
-              "default": "#0506098F"
+              "default": "#0405078F"
             }
           }
         },
@@ -174,12 +174,12 @@
             "hairline": {
               "$ref": "#/$defs/hexAlpha",
               "title": "物理 1px 细线",
-              "default": "#FFFFFF0D"
+              "default": "#FFFFFF12"
             },
             "hairlineStrong": {
               "$ref": "#/$defs/hexAlpha",
               "title": "强调细线",
-              "default": "#FFFFFF1A"
+              "default": "#FFFFFF24"
             },
             "link": {
               "$ref": "#/$defs/hex",
@@ -201,22 +201,22 @@
             "primary": {
               "$ref": "#/$defs/hex",
               "title": "主文字",
-              "default": "#E8EAEE"
+              "default": "#E9EBEF"
             },
             "secondary": {
               "$ref": "#/$defs/hex",
               "title": "次文字",
-              "default": "#8B92A0"
+              "default": "#969DAA"
             },
             "muted": {
               "$ref": "#/$defs/hex",
               "title": "辅助文字（受检）",
-              "default": "#788296"
+              "default": "#7E8694"
             },
             "tick": {
               "$ref": "#/$defs/hex",
               "title": "装饰刻度（仅提示）",
-              "default": "#4D5769"
+              "default": "#4B5464"
             }
           }
         },
@@ -231,12 +231,12 @@
             "primary": {
               "$ref": "#/$defs/hex",
               "title": "强调色",
-              "default": "#E8EAEE"
+              "default": "#E9EBEF"
             },
             "onPrimary": {
               "$ref": "#/$defs/hex",
               "title": "强调色上的文字",
-              "default": "#0B0D12"
+              "default": "#08090C"
             }
           }
         },
@@ -836,44 +836,44 @@
       "appearance": "standard",
       "paletteOverrides": {
         "background": {
-          "canvas": "#07080B",
-          "top": "#07080B",
-          "mid": "#0A0C0F",
-          "bottom": "#0C0E13"
+          "canvas": "#0A0D11",
+          "top": "#0A0D11",
+          "mid": "#0D1116",
+          "bottom": "#10151B"
         },
         "surface": {
-          "sheet": "#11141B",
-          "elevated": "#161A22",
-          "scrim": "#06090C8F"
+          "sheet": "#161B22",
+          "elevated": "#1C222B",
+          "scrim": "#06090D8F"
         },
         "line": {
-          "hairline": "#E6EDF214",
-          "hairlineStrong": "#E6EDF22E",
-          "link": "#8EA4C8"
+          "hairline": "#DCE6F014",
+          "hairlineStrong": "#DCE6F02E",
+          "link": "#93A9C6"
         },
         "text": {
-          "primary": "#E6EDF2",
-          "secondary": "#A9B7C2",
-          "muted": "#8C9BA7",
-          "tick": "#5E6E7A"
+          "primary": "#EDF2F6",
+          "secondary": "#A8B6C3",
+          "muted": "#8D9BA8",
+          "tick": "#5A6A79"
         },
         "accent": {
-          "primary": "#DCE7EE",
-          "onPrimary": "#0A1116"
+          "primary": "#D3E1EC",
+          "onPrimary": "#0A1016"
         },
         "danger": {
           "stroke": "#A84440",
-          "text": "#D47870",
+          "text": "#D67C74",
           "surface": "#A844401F"
         },
         "stars": {
           "uncategorized": "#D8DCE4",
           "minerals": [
-            "#C9B58C",
-            "#8FAFBF",
-            "#A9A3BC",
-            "#C09A9C",
-            "#92AEA7"
+            "#C8B890",
+            "#8FB0C4",
+            "#A9A6C6",
+            "#C29FA4",
+            "#93B0AC"
           ]
         }
       }
@@ -886,44 +886,44 @@
       "appearance": "standard",
       "paletteOverrides": {
         "background": {
-          "canvas": "#090706",
-          "top": "#090706",
-          "mid": "#0C0908",
-          "bottom": "#0F0C0A"
+          "canvas": "#090705",
+          "top": "#090705",
+          "mid": "#0C0907",
+          "bottom": "#0F0B08"
         },
         "surface": {
-          "sheet": "#161210",
-          "elevated": "#1E1815",
+          "sheet": "#17120E",
+          "elevated": "#1F1813",
           "scrim": "#0704028F"
         },
         "line": {
-          "hairline": "#F0E7D914",
-          "hairlineStrong": "#F0E7D92E",
-          "link": "#C8A882"
+          "hairline": "#F0E4D014",
+          "hairlineStrong": "#F0E4D02E",
+          "link": "#CDA97A"
         },
         "text": {
-          "primary": "#F0E7D9",
-          "secondary": "#C0B09A",
-          "muted": "#A8947A",
-          "tick": "#7A6851"
+          "primary": "#F2E7D5",
+          "secondary": "#C2B198",
+          "muted": "#A99478",
+          "tick": "#75634C"
         },
         "accent": {
-          "primary": "#E8C48A",
-          "onPrimary": "#1A1208"
+          "primary": "#E7C08A",
+          "onPrimary": "#1B1307"
         },
         "danger": {
           "stroke": "#A84440",
-          "text": "#D67B6E",
+          "text": "#D97E70",
           "surface": "#A844401F"
         },
         "stars": {
           "uncategorized": "#D8DCE4",
           "minerals": [
             "#E3BC84",
-            "#A8B8B8",
-            "#BDA9C0",
-            "#D1998C",
-            "#9EAEA0"
+            "#A9B8B6",
+            "#BFA9BE",
+            "#D29A8C",
+            "#A0AE9E"
           ]
         }
       }

@@ -144,7 +144,7 @@ class ThemeStorageTest {
         assertEquals("#CB6F68", spec.string("nightVision.starRamp.high"))
         assertEquals(0.30, spec.number("nightVision.starRamp.luminanceMin"), 0.0)
         assertEquals(0.72, spec.number("nightVision.starRamp.luminanceMax"), 0.0)
-        assertEquals("#788296", spec.string("palette.text.muted"))
+        assertEquals("#7E8694", spec.string("palette.text.muted"))
         assertEquals(spec.canonicalJson(), ThemeRepository(defaults, ThemeFileStore(dir, defaults)).current().spec.canonicalJson())
     }
 
