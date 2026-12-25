@@ -139,12 +139,37 @@ class StarMapViewportTest {
     }
 
     @Test
-    fun transform_withNullBounds_isIgnored() {
+    fun transform_withNullBounds_stillAllowsPanAndZoom() {
         val viewport = StarMapViewport(Offset(5f, 6f), 1.8f)
-        val result = StarMapViewportPolicy.transform(
+        // Empty map: pan passes straight through, so the parallax starfield can
+        // be explored before the first star lands.
+        val panned = StarMapViewportPolicy.transform(
+            viewport, Offset(100f, 100f), 1f, Offset(10f, 10f), null, viewportRect, 48f,
+        )
+        assertEquals(Offset(105f, 106f), panned.offset)
+        assertEquals(1.8f, panned.scale, 0.0001f)
+
+        // Empty map: zoom is anchored at the centroid and clamped to scale limits.
+        val zoomed = StarMapViewportPolicy.transform(
             viewport, Offset(100f, 100f), 2f, Offset(10f, 10f), null, viewportRect, 48f,
         )
-        assertEquals(viewport, result)
+        assertEquals(3.6f, zoomed.scale, 0.0001f)
+        // afterPan = (105,106); anchored = afterPan + (centroid - afterPan) * (1 - 2)
+        assertEquals(Offset(200f, 202f), zoomed.offset)
+    }
+
+    @Test
+    fun transform_withNullBounds_stillClampsScale() {
+        val tiny = StarMapViewport(Offset.Zero, 0.5f)
+        val zoomedOut = StarMapViewportPolicy.transform(
+            tiny, Offset.Zero, 0.1f, Offset.Zero, null, viewportRect, 48f,
+        )
+        assertEquals(StarMapViewportPolicy.MIN_SCALE, zoomedOut.scale, 0.0001f)
+        val huge = StarMapViewport(Offset.Zero, 3.0f)
+        val zoomedIn = StarMapViewportPolicy.transform(
+            huge, Offset.Zero, 10f, Offset.Zero, null, viewportRect, 48f,
+        )
+        assertEquals(StarMapViewportPolicy.MAX_SCALE, zoomedIn.scale, 0.0001f)
     }
 
     @Test

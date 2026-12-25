@@ -43,7 +43,10 @@ fun QuickCaptureRoute(
             categoryRepository = container.categoryRepository,
             clock = container.clock,
             onDismiss = onDismiss,
-            onSaved = onSaved,
+            onSaved = { star ->
+                container.focusController.registerStarCreated()
+                onSaved(star)
+            },
             modifier = modifier,
         )
     }

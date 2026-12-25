@@ -1,10 +1,13 @@
 package com.stardust.app.ui.starmap
 
 import android.util.Log
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -30,12 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -76,6 +84,7 @@ import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 private const val TAG = "StardustStarMap"
 
@@ -271,6 +280,20 @@ internal fun StarMapScreen(
     var categoryManagementOpen by remember { mutableStateOf(false) }
     var debugBusy by remember { mutableStateOf(false) }
     var debugMessage by remember { mutableStateOf<String?>(null) }
+    var blankPress by remember { mutableStateOf<BlankPressState?>(null) }
+    var undoBarSize by remember { mutableStateOf(IntSize.Zero) }
+    // S9 quiet-playground state. All of these are read only where they matter
+    // (canvas draw / ambient overlay / the readout's own composition), so the
+    // idle map keeps zero redraws and S8a's camera hot path is untouched.
+    val ambientNanos = remember { mutableLongStateOf(0L) }
+    val ambientIds = remember { longArrayOf(0L) }
+    val meteorGate = remember { longArrayOf(-1L) }
+    val meteorRandom = remember { Random(System.nanoTime()) }
+    val cameraInteractionTick = remember { mutableLongStateOf(0L) }
+    var flingStart by remember { mutableStateOf<StarMapFlingStart?>(null) }
+    var meteorFlight by remember { mutableStateOf<StarMapMeteorFlight?>(null) }
+    var developFlight by remember { mutableStateOf<StarMapDevelopFlight?>(null) }
+    var lastFocusStartWallClock by remember { mutableStateOf<Long?>(null) }
 
     val selectedBranchIds = remember(snapshot, selectedId) { snapshot.branchIdsFor(selectedId) }
     val detailStar = detailStarId?.let { id -> stars.firstOrNull { it.id == id } }
@@ -316,6 +339,40 @@ internal fun StarMapScreen(
         animationSpec = tween(durationMillis = 180),
         label = "fitAllAlpha",
     )
+    val currentCanvasSize by rememberUpdatedState(canvasSize)
+    val currentNavBarBottomPx by rememberUpdatedState(navBarBottomPx)
+    val currentFitAllVisible by rememberUpdatedState(fitAllAlpha > 0.01f)
+    val currentUndoBarSize by rememberUpdatedState(undoBarSize)
+    val currentFocusActive by rememberUpdatedState(
+        focusState != null && focusState.phase != FocusPhase.IDLE,
+    )
+
+    // S9 darkroom develop: a star that just landed (new creation / external
+    // hand-off / return from focus) fades up from a dim ember instead of
+    // hard-cutting in. The overlay draws the locating crosshair around it.
+    val startDevelop: (String) -> Unit = { starId ->
+        developFlight = StarMapDevelopFlight(starId, System.nanoTime())
+    }
+    val developCenterWorld = remember(developFlight?.starId, snapshot, density.density) {
+        developFlight?.starId?.let { id ->
+            snapshot.byId[id]?.let { node ->
+                Offset(node.posX * density.density, node.posY * density.density)
+            }
+        }
+    }
+
+    // Blank-area long press: phase 2 completion fires from the overlay frame
+    // loop at 880ms; this callback only flips the state and performs haptics.
+    val handleBlankPressConfirm: (BlankPressState.Active) -> Unit = { active ->
+        if (blankPress === active) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            blankPress = BlankPressState.Confirmed(
+                origin = active.origin,
+                startedAtMillis = active.startedAtMillis,
+                atMillis = active.startedAtMillis + BlankPressGeometry.TOTAL_HOLD_MS,
+            )
+        }
+    }
     // S4 external entry hand-off: wait until the Room flow has the row, then
     // clear the one-shot id. S8a replaces the landing arc with flat geometry.
     LaunchedEffect(pendingLandingStarId, snapshot) {
@@ -323,6 +380,70 @@ internal fun StarMapScreen(
         if (snapshot.byId[starId] == null) return@LaunchedEffect
         onPendingLandingConsumed()
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        startDevelop(starId)
+    }
+
+    // S9 fling inertia: only an empty map with a fast long swipe starts it.
+    // A frame loop is created only while a fling is active; each frame nudges
+    // the same `userViewport` the S8a transform detector writes, so the
+    // starfield parallax, vernier ticks and offset readout follow for free.
+    LaunchedEffect(flingStart) {
+        val start = flingStart ?: return@LaunchedEffect
+        if (!currentSnapshot.isEmpty) return@LaunchedEffect
+        var lastNanos = 0L
+        var velocity = start.velocityPxPerSec
+        var elapsedMs = 0f
+        while (true) {
+            val now = withFrameNanos { it }
+            if (lastNanos == 0L) {
+                lastNanos = now
+                continue
+            }
+            val dtMs = ((now - lastNanos) / 1_000_000.0).toFloat()
+                .coerceIn(0f, StarMapFling.MAX_FRAME_DT_MS)
+            lastNanos = now
+            if (dtMs <= 0f) continue
+            val step = StarMapFling.step(velocity, dtMs)
+            velocity = step.velocity
+            elapsedMs += dtMs
+            val base = userViewport.value ?: currentViewportState.value
+            userViewport.value = StarMapViewportPolicy.transform(
+                viewport = base,
+                pan = step.delta,
+                zoom = 1f,
+                centroid = Offset.Zero,
+                contentBounds = null,
+                viewportRect = currentViewportRect,
+                keepVisiblePx = currentKeepVisiblePx,
+            )
+            cameraInteractionTick.longValue += 1L
+            if (!currentSnapshot.isEmpty ||
+                currentFocusActive ||
+                StarMapFling.shouldStop(velocity, elapsedMs, currentDensityPx)
+            ) {
+                break
+            }
+        }
+    }
+
+    // S9: when focus returns to the star map, develop the newest star that
+    // landed during that focus session (none landed -> nothing to develop).
+    val focusActive = focusState != null && focusState.phase != FocusPhase.IDLE
+    val focusStartWall = focusState?.active?.startedAtWallClock
+    LaunchedEffect(focusActive, focusStartWall) {
+        if (focusActive) {
+            if (focusStartWall != null) lastFocusStartWallClock = focusStartWall
+        } else {
+            val since = lastFocusStartWallClock
+            lastFocusStartWallClock = null
+            if (since != null) {
+                val target = StarMapDevelop.pickTarget(
+                    createdAtById = stars.map { it.id to it.createdAt },
+                    sinceWallClock = since,
+                )
+                if (target != null) startDevelop(target)
+            }
+        }
     }
 
     val undoLabel = when {
@@ -498,6 +619,8 @@ internal fun StarMapScreen(
                         selectedStarId = selectedId,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
+                        develop = developFlight,
+                        ambientNanos = ambientNanos,
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(Unit) {
@@ -511,6 +634,7 @@ internal fun StarMapScreen(
                                         viewportRect = currentViewportRect,
                                         keepVisiblePx = currentKeepVisiblePx,
                                     )
+                                    cameraInteractionTick.longValue += 1L
                                 }
                             }
                             .pointerInput(Unit) {
@@ -598,7 +722,216 @@ internal fun StarMapScreen(
                                     },
                                     onDragCancel = { dragState = null },
                                 )
+                            }
+                            .pointerInput(Unit) {
+                                // Passive observer on the same node as the S8a
+                                // gestures: never consumes, never blocks pan /
+                                // zoom / star drag. It only drives the blank-area
+                                // ripple + dial overlay.
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val first = awaitPointerEvent()
+                                        val down = first.changes.firstOrNull {
+                                            it.pressed && !it.previousPressed
+                                        } ?: continue
+                                        // Multi-touch never starts a press; let the
+                                        // transform detector own pinch/zoom.
+                                        if (first.changes.count { it.pressed } != 1) {
+                                            drainUntilAllUp(first)
+                                            continue
+                                        }
+                                        val origin = down.position
+                                        val startTime = down.uptimeMillis
+                                        val hitStar = currentSnapshot.hitTestStar(
+                                            screenPoint = origin,
+                                            viewport = currentViewportState.value,
+                                            densityPx = currentDensityPx,
+                                        )
+                                        val blankArea = BlankPressHitTest.isBlankArea(
+                                            point = origin,
+                                            canvasSize = currentCanvasSize,
+                                            densityPx = currentDensityPx,
+                                            navBarBottomPx = currentNavBarBottomPx,
+                                            fitAllVisible = currentFitAllVisible,
+                                            undoBarSize = currentUndoBarSize,
+                                        )
+                                        if (hitStar != null || !blankArea) {
+                                            drainUntilAllUp(first)
+                                            continue
+                                        }
+                                        val active = BlankPressState.Active(
+                                            origin = origin,
+                                            startedAtMillis = startTime,
+                                        )
+                                        blankPress = active
+                                        var event = first
+                                        try {
+                                            while (true) {
+                                                event = awaitPointerEvent()
+                                                if (blankPress !== active) {
+                                                    // Confirmed by the overlay or
+                                                    // replaced; stop owning it.
+                                                    drainUntilAllUp(event)
+                                                    break
+                                                }
+                                                val pressedCount = event.changes.count { it.pressed }
+                                                val change = event.changes.firstOrNull {
+                                                    it.id == down.id
+                                                }
+                                                val eventTime = event.changes
+                                                    .maxOfOrNull { it.uptimeMillis }
+                                                    ?: startTime
+                                                if (pressedCount > 1) {
+                                                    blankPress = blankPressCancelled(
+                                                        active,
+                                                        eventTime,
+                                                    )
+                                                    drainUntilAllUp(event)
+                                                    break
+                                                }
+                                                if (change == null || !change.pressed) {
+                                                    blankPress = blankPressOnUp(
+                                                        active,
+                                                        eventTime,
+                                                    )
+                                                    if (pressedCount > 0) {
+                                                        drainUntilAllUp(event)
+                                                    }
+                                                    break
+                                                }
+                                                val movedBeyondSlop =
+                                                    (change.position - origin).getDistance() >
+                                                        viewConfiguration.touchSlop
+                                                // Do not key off `isConsumed`: the S8a
+                                                // drag-after-long-press detector consumes
+                                                // every move after 500ms even on blank
+                                                // space, which would abort the 880ms dial.
+                                                // Real moves are caught by touchSlop and
+                                                // pinch/pan by the multi-pointer check.
+                                                if (movedBeyondSlop) {
+                                                    // Real move: cancel immediately
+                                                    // (phase 1) / fade 120ms (phase 2).
+                                                    blankPress = blankPressCancelled(
+                                                        active,
+                                                        eventTime,
+                                                    )
+                                                    drainUntilAllUp(event)
+                                                    break
+                                                }
+                                            }
+                                        } finally {
+                                            if (blankPress === active) blankPress = null
+                                        }
+                                    }
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                // S9 passive fling tracker on the Initial pass:
+                                // never consumes, so S8a pan / zoom / star drag
+                                // and the blank-press observer keep ownership.
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial,
+                                    )
+                                    flingStart = null
+                                    val tracker = StarMapFlingTracker(
+                                        pointerId = down.id.value,
+                                        downTimeMillis = down.uptimeMillis,
+                                        downPosition = down.position,
+                                    )
+                                    var multiTouch = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.changes.count { it.pressed } > 1) {
+                                            multiTouch = true
+                                        }
+                                        val primary = event.changes.firstOrNull { it.id == down.id }
+                                        if (primary != null && primary.pressed) {
+                                            tracker.onSample(primary.uptimeMillis, primary.position)
+                                        }
+                                        if (event.changes.none { it.pressed }) break
+                                    }
+                                    if (multiTouch || !currentSnapshot.isEmpty) {
+                                        return@awaitEachGesture
+                                    }
+                                    val velocity = tracker.velocityPxPerSecond()
+                                    val travel = tracker.travelPx
+                                    if (!StarMapFling.shouldStart(
+                                            speedPxPerSec = velocity.getDistance(),
+                                            travelPx = travel,
+                                            densityPx = currentDensityPx,
+                                        )
+                                    ) {
+                                        return@awaitEachGesture
+                                    }
+                                    ambientIds[0] += 1L
+                                    flingStart = StarMapFlingStart(ambientIds[0], velocity)
+                                    if (currentCanvasSize.width <= 0 ||
+                                        currentCanvasSize.height <= 0
+                                    ) {
+                                        return@awaitEachGesture
+                                    }
+                                    val nowUptime = SystemClock.uptimeMillis()
+                                    val lastLaunch = meteorGate[0].takeIf { it >= 0L }
+                                    if (StarMapMeteor.shouldLaunch(
+                                            isEmpty = true,
+                                            speedPxPerSec = velocity.getDistance(),
+                                            travelPx = travel,
+                                            densityPx = currentDensityPx,
+                                            nowMillis = nowUptime,
+                                            lastLaunchMillis = lastLaunch,
+                                            roll = meteorRandom.nextFloat(),
+                                        )
+                                    ) {
+                                        meteorGate[0] = nowUptime
+                                        ambientIds[0] += 1L
+                                        meteorFlight = StarMapMeteor.flight(
+                                            random = meteorRandom,
+                                            swipeVelocity = velocity,
+                                            canvasSize = Size(
+                                                currentCanvasSize.width.toFloat(),
+                                                currentCanvasSize.height.toFloat(),
+                                            ),
+                                            densityPx = currentDensityPx,
+                                            startedAtNanos = System.nanoTime(),
+                                            id = ambientIds[0],
+                                        )
+                                    }
+                                }
                             },
+                    )
+
+                    StarMapAmbientOverlay(
+                        viewportState = viewportState,
+                        meteor = meteorFlight,
+                        develop = developFlight,
+                        developCenterWorld = developCenterWorld,
+                        ambientNanos = ambientNanos,
+                        onMeteorFinished = { finished ->
+                            if (meteorFlight === finished) meteorFlight = null
+                        },
+                        onDevelopFinished = { finished ->
+                            if (developFlight === finished) developFlight = null
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    StarMapBlankPressOverlay(
+                        press = blankPress,
+                        onConfirm = handleBlankPressConfirm,
+                        onFocus = onFocus,
+                        onFinished = { blankPress = null },
+                    )
+
+                    StarMapCameraReadout(
+                        viewportState = viewportState,
+                        interactionTick = cameraInteractionTick,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            // Sit just below the top RA label row so the real
+                            // camera offset never collides with 00h/06h/...
+                            .padding(top = 34.dp, end = 14.dp),
                     )
 
                     if (snapshot.isEmpty) {
@@ -681,7 +1014,8 @@ internal fun StarMapScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = 108.dp),
+                                .padding(bottom = 108.dp)
+                                .onSizeChanged { undoBarSize = it },
                         )
                     }
                 }
@@ -787,7 +1121,7 @@ internal fun StarMapScreen(
                     categoryRepository = categoryRepository,
                     clock = clock,
                     onDismiss = { quickCaptureOpen = false },
-                    onSaved = { _ ->
+                    onSaved = { star ->
                         quickCaptureOpen = false
                         undoDelete = null
                         undoPosition = null
@@ -796,6 +1130,8 @@ internal fun StarMapScreen(
                         // The haptic tick and the new flat star are the feedback.
                         selectedId = null
                         detailStarId = null
+                        focusController?.registerStarCreated()
+                        startDevelop(star.id)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                 )
@@ -812,5 +1148,13 @@ internal fun StarMapScreen(
                 )
             }
         }
+    }
+}
+
+/** Drains pointer events (without consuming) until every pointer is up. */
+private suspend fun AwaitPointerEventScope.drainUntilAllUp(first: PointerEvent) {
+    var event = first
+    while (event.changes.any { it.pressed }) {
+        event = awaitPointerEvent()
     }
 }

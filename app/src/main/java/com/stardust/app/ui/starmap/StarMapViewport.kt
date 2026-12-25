@@ -181,7 +181,9 @@ object StarMapViewportPolicy {
      * ```
      *
      * followed by the scale and offset clamps. [centroid] is in viewport px.
-     * Empty content (null bounds) ignores the gesture and returns [viewport].
+     * Empty content (null bounds) still accepts pan and zoom so the S8a
+     * parallax starfield can be explored before the first star lands; only
+     * the content-visibility clamp is skipped while there is no content.
      */
     fun transform(
         viewport: StarMapViewport,
@@ -192,7 +194,13 @@ object StarMapViewportPolicy {
         viewportRect: Rect,
         keepVisiblePx: Float,
     ): StarMapViewport {
-        if (contentBounds == null) return viewport
+        if (contentBounds == null) {
+            val oldScale = clampScale(viewport.scale)
+            val newScale = clampScale(oldScale * zoom)
+            val afterPan = viewport.offset + pan
+            val anchored = afterPan + (centroid - afterPan) * (1f - newScale / oldScale)
+            return StarMapViewport(offset = anchored, scale = newScale)
+        }
         val oldScale = clampScale(viewport.scale)
         val newScale = clampScale(oldScale * zoom)
         val afterPan = viewport.offset + pan

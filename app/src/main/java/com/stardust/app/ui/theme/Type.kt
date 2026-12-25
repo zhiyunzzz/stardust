@@ -16,6 +16,12 @@ import androidx.compose.ui.unit.sp
 @Immutable
 data class StardustTypography(
     val focusClock: TextStyle,
+    val focusWallClock: TextStyle,
+    val focusTimer: TextStyle,
+    val focusModeTag: TextStyle,
+    val focusClockCaption: TextStyle,
+    val focusDate: TextStyle,
+    val focusExitHint: TextStyle,
     val pageTitle: TextStyle,
     val brandWordmark: TextStyle,
     val body: TextStyle,
@@ -34,6 +40,56 @@ val StardustType = StardustTypography(
         lineHeight = 48.sp,
         letterSpacing = 0.02.em,
         fontFeatureSettings = "tnum",
+    ),
+    // L3 focus running page: system wall clock is the hero (60–64sp light,
+    // tabular, slightly tightened); the countdown / count-up timer sits below
+    // at 16–18sp, and the top bar carries a quiet wide-tracked mode tag.
+    focusWallClock = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Light,
+        fontSize = 62.sp,
+        lineHeight = 68.sp,
+        letterSpacing = (-0.01f).em,
+        fontFeatureSettings = "tnum",
+    ),
+    focusTimer = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = 0.05.em,
+        fontFeatureSettings = "tnum",
+    ),
+    focusModeTag = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.16.em,
+        fontFeatureSettings = "tnum",
+    ),
+    focusClockCaption = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.22.em,
+    ),
+    focusDate = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.12.em,
+        fontFeatureSettings = "tnum",
+    ),
+    // S9 running page: quiet bottom hint for "long press or swipe up to end".
+    focusExitHint = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.08.em,
     ),
     pageTitle = TextStyle(
         fontFamily = FontFamily.SansSerif,

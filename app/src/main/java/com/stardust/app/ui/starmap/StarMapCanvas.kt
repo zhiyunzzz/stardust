@@ -69,6 +69,8 @@ internal fun StarMapCanvas(
     systemMode: StarfieldSystemMode,
     starfieldParams: StarfieldParams? = null,
     viewportState: State<StarMapViewport>? = null,
+    develop: StarMapDevelopFlight? = null,
+    ambientNanos: State<Long>? = null,
 ) {
     // Live gesture surfaces pass a State so only this canvas invalidates on
     // pan; static callers (focus stage / replay) keep the plain viewport.
@@ -275,6 +277,21 @@ internal fun StarMapCanvas(
             val orbitStroke = orbitLineStyle.strokeFor(scale)
             val selectionActive = selectedBranchIds.isNotEmpty()
             val preview = dragWorld?.takeIf { draggingId != null }
+            // S9 darkroom develop: while a star is landing, its glyph brightens
+            // from a dim ember instead of hard-cutting in. Only the developing
+            // star is affected; the ambient frame clock is read only when a
+            // flight is actually active, so idle frames never invalidate here.
+            val dev = develop
+            val devNanos = ambientNanos
+            val devAlpha = if (dev != null && devNanos != null) {
+                StarMapDevelop.starAlpha(
+                    StarMapDevelop.progress(
+                        StarMapDevelop.elapsedMs(devNanos.value, dev.startedAtNanos),
+                    ),
+                )
+            } else {
+                1f
+            }
             for (edge in scene.edges) {
                 val dragEdge = preview != null && (edge.parentId == draggingId || edge.childId == draggingId)
                 val fromWorld = if (dragEdge && edge.parentId == draggingId) preview else edge.from
@@ -324,6 +341,7 @@ internal fun StarMapCanvas(
                     world = world,
                     orbitStroke = orbitStroke,
                     emphasis = emphasis,
+                    revealAlpha = if (dev != null && glyph.node.id == dev.starId) devAlpha else 1f,
                 )
             }
             selectedGlyph?.let { selected ->
@@ -670,8 +688,9 @@ private fun DrawScope.drawStarGlyph(
     world: Offset,
     orbitStroke: Stroke,
     emphasis: Float,
+    revealAlpha: Float = 1f,
 ) {
-    val alpha = (glyph.dimBrightness * emphasis).coerceIn(0f, 1f)
+    val alpha = (glyph.dimBrightness * emphasis * revealAlpha).coerceIn(0f, 1f)
     if (alpha <= 0f) return
     val r = glyph.radiusPx
     when (glyph.shape) {

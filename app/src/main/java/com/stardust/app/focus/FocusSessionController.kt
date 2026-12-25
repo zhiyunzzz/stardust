@@ -44,7 +44,11 @@ data class ActiveFocus(
     val starsCreatedCount: Int = 0,
     val dndTakenOver: Boolean = false,
 ) {
+    /** `plannedMinutes == 0` is the persisted unlimited-mode sentinel. */
+    val isUnlimited: Boolean get() = FocusDurations.isUnlimited(plannedMinutes)
+
     fun remainingMillis(nowElapsed: Long): Long {
+        if (isUnlimited) return Long.MAX_VALUE
         val plannedMillis = plannedMinutes.toLong() * 60_000L
         val elapsed = (nowElapsed - startedAtElapsed).coerceAtLeast(0L)
         return (plannedMillis - elapsed).coerceAtLeast(0L)
@@ -134,8 +138,13 @@ class FocusSessionController(
             dndTakenOver = dndManager.snapshotForSession(persisted.sessionId)?.dndAppliedByUs == true,
         )
         val plannedMillis = persisted.plannedMinutes.toLong() * 60_000L
+        val unlimited = FocusDurations.isUnlimited(persisted.plannedMinutes)
         return FocusUiState(
-            phase = if (elapsed >= plannedMillis) FocusPhase.METEOR else FocusPhase.ACTIVE,
+            phase = if (!unlimited && elapsed >= plannedMillis) {
+                FocusPhase.METEOR
+            } else {
+                FocusPhase.ACTIVE
+            },
             draft = FocusDraft(
                 plannedMinutes = persisted.plannedMinutes,
                 categoryId = persisted.focusCategoryId,
@@ -285,6 +294,8 @@ class FocusSessionController(
         val current = _state.value
         val active = current.active ?: return
         if (current.phase != FocusPhase.ACTIVE && current.phase != FocusPhase.ESCAPE_CONFIRM) return
+        // Unlimited sessions never auto-complete; only the user ends them.
+        if (active.isUnlimited) return
         if (active.remainingMillis(elapsedRealtime()) <= 0L) {
             _state.value = current.copy(phase = FocusPhase.METEOR)
         }
@@ -302,7 +313,9 @@ class FocusSessionController(
     suspend fun resumeEnding() {
         val active = _state.value.active ?: return
         if (_state.value.phase != FocusPhase.ENDING) return
-        pendingCompleted = pendingCompleted ?: (active.remainingMillis(elapsedRealtime()) <= 0L)
+        pendingCompleted = pendingCompleted ?: (
+            !active.isUnlimited && active.remainingMillis(elapsedRealtime()) <= 0L
+            )
         settlePending(active)
     }
 
@@ -310,7 +323,7 @@ class FocusSessionController(
         val current = _state.value
         if (current.phase != FocusPhase.ACTIVE) return
         val active = current.active ?: return
-        if (active.remainingMillis(elapsedRealtime()) <= 0L) {
+        if (!active.isUnlimited && active.remainingMillis(elapsedRealtime()) <= 0L) {
             _state.value = current.copy(phase = FocusPhase.METEOR)
             return
         }
@@ -345,7 +358,7 @@ class FocusSessionController(
                 return@withLock
             }
             val completed = pendingCompleted
-                ?: (active.remainingMillis(elapsedRealtime()) <= 0L)
+                ?: (!active.isUnlimited && active.remainingMillis(elapsedRealtime()) <= 0L)
             val nowElapsed = elapsedRealtime()
             val endedAt = wallClock()
 
@@ -365,10 +378,15 @@ class FocusSessionController(
                 true
             }
 
-            val actualMinutes = if (completed) {
-                active.plannedMinutes
-            } else {
-                (active.elapsedMillis(nowElapsed) / 60_000L).toInt()
+            // Unlimited sessions have no "early" end: finishing by confirming
+            // end is a completed session. `planned_minutes = 0` keeps the
+            // schema untouched; `actual_minutes` records the real elapsed span.
+            val finished = if (active.isUnlimited) true else completed
+            val actualMinutes = when {
+                active.isUnlimited -> (active.elapsedMillis(nowElapsed) / 60_000L).toInt()
+                    .coerceAtLeast(0)
+                completed -> active.plannedMinutes
+                else -> (active.elapsedMillis(nowElapsed) / 60_000L).toInt()
                     .coerceIn(0, active.plannedMinutes)
             }
             var recordSaved = true
@@ -386,7 +404,7 @@ class FocusSessionController(
                             endedAt = endedAt,
                             plannedMinutes = active.plannedMinutes,
                             actualMinutes = actualMinutes,
-                            completed = completed,
+                            completed = finished,
                             focusCategoryId = validCategoryId,
                             starsCreatedCount = active.starsCreatedCount,
                             airplaneModeAtStart = active.airplaneModeAtStart,
@@ -412,7 +430,7 @@ class FocusSessionController(
                     plannedMinutes = active.plannedMinutes,
                     actualMinutes = actualMinutes,
                     starsCreatedCount = active.starsCreatedCount,
-                    completed = completed,
+                    completed = finished,
                     airplaneModeStillOn = airplaneModeOn(),
                     dndRestorePending = dndPending,
                     recordSaved = recordSaved,
@@ -474,4 +492,40 @@ object FocusClockFormat {
             "%02d:%02d".format(hours, minutes)
         }
     }
+
+    /** Count-up format for unlimited mode: floors elapsed seconds, `MM:SS`. */
+    fun formatElapsed(elapsedMillis: Long): String {
+        val totalSeconds = elapsedMillis.coerceAtLeast(0L) / 1000L
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        return "%02d:%02d".format(minutes, seconds)
+    }
+
+    /** Secondary timer line: `剩余 MM:SS` (timed) or `已专注 MM:SS` (unlimited). */
+    fun timerText(active: ActiveFocus, nowElapsedMillis: Long): String =
+        if (active.isUnlimited) {
+            "已专注 ${formatElapsed(active.elapsedMillis(nowElapsedMillis))}"
+        } else {
+            "剩余 ${format(active.remainingMillis(nowElapsedMillis), showSeconds = true)}"
+        }
+}
+
+/** Wall-clock formatting for the L3 running page's hero time and date line. */
+object FocusWallClockFormat {
+    fun time(epochMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
+        java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT)
+            .format(java.time.Instant.ofEpochMilli(epochMillis).atZone(zone))
+
+    /** Top-bar mode tag: `UNLIMITED` for open-ended focus, `45M` for timed. */
+    fun modeTag(active: ActiveFocus): String =
+        if (active.isUnlimited) "UNLIMITED" else "${active.plannedMinutes}M"
+
+    /**
+     * Quiet date line under the hero clock, e.g. `2026 / 12 / 25 · 周五`.
+     * Locale is fixed to Simplified Chinese so the weekday stays `周五` on
+     * every device locale.
+     */
+    fun date(epochMillis: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
+        java.time.format.DateTimeFormatter.ofPattern("yyyy / MM / dd · EEE", java.util.Locale.SIMPLIFIED_CHINESE)
+            .format(java.time.Instant.ofEpochMilli(epochMillis).atZone(zone))
 }

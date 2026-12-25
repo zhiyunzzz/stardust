@@ -9,7 +9,10 @@ import kotlin.math.abs
 
 /**
  * S1a contract tests for docs/DESIGN_SYSTEM.md §3:
- * nine type roles, fixed tracking, and `tnum` on every clock/count/tick.
+ * type roles, fixed tracking, and `tnum` on every clock/count/tick.
+ * `focusWallClock` / `focusTimer` / `focusModeTag` / `focusClockCaption` /
+ * `focusDate` cover the S9 running page hierarchy (62sp hero wall clock,
+ * 16sp countdown/count-up timer, quiet instrument labels).
  */
 class StardustTypeTest {
 
@@ -19,6 +22,10 @@ class StardustTypeTest {
     fun numericRoles_forceTabularNumerals() {
         val roles = mapOf(
             "focusClock" to type.focusClock,
+            "focusWallClock" to type.focusWallClock,
+            "focusTimer" to type.focusTimer,
+            "focusModeTag" to type.focusModeTag,
+            "focusDate" to type.focusDate,
             "numericMeta" to type.numericMeta,
             "celestialTick" to type.celestialTick,
         )
@@ -36,6 +43,8 @@ class StardustTypeTest {
             "bodyCompact" to type.bodyCompact,
             "starShortTitle" to type.starShortTitle,
             "constellationLabel" to type.constellationLabel,
+            "focusClockCaption" to type.focusClockCaption,
+            "focusExitHint" to type.focusExitHint,
         )
         for ((name, style) in roles) {
             assertTrue("$name should not force tnum", style.fontFeatureSettings.isNullOrEmpty())
@@ -46,6 +55,12 @@ class StardustTypeTest {
     fun sizesAndLineHeights_matchTheSpecTable() {
         val specs = listOf(
             Spec("focusClock", type.focusClock, 44f, 48f),
+            Spec("focusWallClock", type.focusWallClock, 62f, 68f),
+            Spec("focusTimer", type.focusTimer, 16f, 22f),
+            Spec("focusModeTag", type.focusModeTag, 10f, 13f),
+            Spec("focusClockCaption", type.focusClockCaption, 10f, 13f),
+            Spec("focusDate", type.focusDate, 11f, 14f),
+            Spec("focusExitHint", type.focusExitHint, 11f, 14f),
             Spec("pageTitle", type.pageTitle, 17f, 24f),
             Spec("brandWordmark", type.brandWordmark, 16f, 20f),
             Spec("body", type.body, 14.5f, 22f),
@@ -70,6 +85,12 @@ class StardustTypeTest {
     @Test
     fun weights_matchTheSpecTable() {
         assertEquals(FontWeight.Light, type.focusClock.fontWeight)
+        assertEquals(FontWeight.Light, type.focusWallClock.fontWeight)
+        assertEquals(FontWeight.Normal, type.focusTimer.fontWeight)
+        assertEquals(FontWeight.Normal, type.focusModeTag.fontWeight)
+        assertEquals(FontWeight.Normal, type.focusClockCaption.fontWeight)
+        assertEquals(FontWeight.Normal, type.focusDate.fontWeight)
+        assertEquals(FontWeight.Normal, type.focusExitHint.fontWeight)
         assertEquals(FontWeight.Medium, type.pageTitle.fontWeight)
         assertEquals(FontWeight.Medium, type.brandWordmark.fontWeight)
         assertEquals(FontWeight.Normal, type.body.fontWeight)
@@ -84,6 +105,12 @@ class StardustTypeTest {
     fun trackedRoles_useTheSpecifiedEmTracking() {
         val tracked = mapOf(
             "focusClock" to 0.02f,
+            "focusWallClock" to -0.01f,
+            "focusTimer" to 0.05f,
+            "focusModeTag" to 0.16f,
+            "focusClockCaption" to 0.22f,
+            "focusDate" to 0.12f,
+            "focusExitHint" to 0.08f,
             "brandWordmark" to 0.06f,
             "starShortTitle" to 0.01f,
             "numericMeta" to 0.04f,
@@ -92,6 +119,12 @@ class StardustTypeTest {
         )
         val styles = mapOf(
             "focusClock" to type.focusClock,
+            "focusWallClock" to type.focusWallClock,
+            "focusTimer" to type.focusTimer,
+            "focusModeTag" to type.focusModeTag,
+            "focusClockCaption" to type.focusClockCaption,
+            "focusDate" to type.focusDate,
+            "focusExitHint" to type.focusExitHint,
             "brandWordmark" to type.brandWordmark,
             "starShortTitle" to type.starShortTitle,
             "numericMeta" to type.numericMeta,

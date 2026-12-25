@@ -7,7 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.stardust.app.data.local.entity.CategoryEntity
@@ -56,8 +58,11 @@ import com.stardust.app.focus.FocusAntiBurnIn
 import com.stardust.app.focus.FocusClockFormat
 import com.stardust.app.focus.FocusDraft
 import com.stardust.app.focus.FocusDurations
+import com.stardust.app.focus.FocusExitGesture
+import com.stardust.app.focus.FocusExitGestureTracker
 import com.stardust.app.focus.FocusShift
 import com.stardust.app.focus.FocusSummary
+import com.stardust.app.focus.FocusWallClockFormat
 import com.stardust.app.ui.components.stardustSkyBackground
 import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.ChoiceChip
@@ -73,6 +78,7 @@ import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * S5 setup sheet. Pure flat surface, no blur: it stays inside the Compose tree
@@ -147,13 +153,25 @@ internal fun FocusSetupSheet(
                         .padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FocusDurations.presets.forEach { minutes ->
+                    val durationOptions =
+                        FocusDurations.presets + FocusDurations.UNLIMITED_MINUTES
+                    durationOptions.forEach { minutes ->
                         ChoiceChip(
-                            label = "${minutes} 分钟",
+                            label = if (FocusDurations.isUnlimited(minutes)) {
+                                "无限制"
+                            } else {
+                                "${minutes}m"
+                            },
                             selected = draft.plannedMinutes == minutes,
                             onClick = { onMinutesChanged(minutes) },
                         )
                     }
+                }
+                if (FocusDurations.isUnlimited(draft.plannedMinutes)) {
+                    InlineNote(
+                        text = "无限制模式不设倒计时，正向记录已专注时长，由你决定何时结束。",
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                    )
                 }
                 categories.forEach { category ->
                     FocusToggleRow(
@@ -231,7 +249,7 @@ internal fun FocusPreflightScreen(
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = "$plannedMinutes 分钟 · ${categoryName ?: "未分类"}",
+                    text = "${FocusDurations.label(plannedMinutes)} · ${categoryName ?: "未分类"}",
                     style = StardustType.numericMeta,
                     color = colors.textSecondary,
                     modifier = Modifier.padding(top = 3.dp),
@@ -391,8 +409,16 @@ internal fun FocusActiveScreen(
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
-    val remaining = active.remainingMillis(nowElapsedMillis)
-    val clock = remember(remaining) { FocusClockFormat.format(remaining, showSeconds = true) }
+    val timerText = remember(active.sessionId, active.isUnlimited, nowElapsedMillis) {
+        FocusClockFormat.timerText(active, nowElapsedMillis)
+    }
+    // Re-sampled on every 1 Hz FocusHost tick so the hero time stays current.
+    val wallNowMillis = remember(nowElapsedMillis) { System.currentTimeMillis() }
+    val wallTime = remember(wallNowMillis) { FocusWallClockFormat.time(wallNowMillis) }
+    val wallDate = remember(wallNowMillis) { FocusWallClockFormat.date(wallNowMillis) }
+    val modeTag = remember(active.sessionId, active.isUnlimited, active.plannedMinutes) {
+        FocusWallClockFormat.modeTag(active)
+    }
     var activeSize by remember { mutableStateOf(IntSize.Zero) }
     val densityPx = density.density
     val activeRect = remember(activeSize, densityPx) {
@@ -413,7 +439,59 @@ internal fun FocusActiveScreen(
             .onSizeChanged { activeSize = it }
             .stardustSkyBackground(colors)
             .pointerInput(active.sessionId) {
-                detectTapGestures(onTap = { onRequestEscape() })
+                val densityPx = density.density
+                // S9 exit gesture: long press (stay within 12dp for 900ms) or
+                // a clearly vertical swipe up (96dp+). Short taps are ignored;
+                // a drift beyond the long-press tolerance cancels the timer.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downPosition = down.position
+                    val tracker = FocusExitGestureTracker()
+                    var released = false
+                    // Restricted pointer scope: the long-press timeout must be
+                    // observed with withTimeoutOrNull rather than a launched
+                    // child coroutine. Drift breaks out of the timed window but
+                    // leaves the gesture alive for the swipe-up watch below.
+                    val timedOut = withTimeoutOrNull(FocusExitGesture.LONG_PRESS_MS) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - downPosition.x
+                            val dy = change.position.y - downPosition.y
+                            if (tracker.onPointer(dx, dy, densityPx, change.pressed)) {
+                                released = true
+                                onRequestEscape()
+                                break
+                            }
+                            if (!change.pressed) {
+                                released = true
+                                break
+                            }
+                            // The pending long press is cancelled by drift; stop
+                            // waiting for the timer and keep watching the swipe.
+                            if (!tracker.longPressActive) break
+                        }
+                    }
+                    if (timedOut == null && !released && !tracker.triggered) {
+                        if (tracker.onLongPressElapsed()) {
+                            onRequestEscape()
+                        }
+                    }
+                    // A drifting gesture that never swiped up is harmless; one
+                    // that keeps going upward before release still commits.
+                    if (!released && !tracker.triggered) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - downPosition.x
+                            val dy = change.position.y - downPosition.y
+                            if (tracker.onPointer(dx, dy, densityPx, change.pressed)) {
+                                onRequestEscape()
+                            }
+                            if (!change.pressed) break
+                        }
+                    }
+                }
             },
     ) {
         Box(
@@ -439,42 +517,106 @@ internal fun FocusActiveScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .graphicsLayer {
+                    translationX = shift.xDp * density.density
+                    translationY = shift.yDp * density.density
+                }
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "专注中",
+                    text = "专注模式",
                     style = StardustType.constellationLabel,
                     color = colors.textSecondary,
                 )
-                if (active.nightVision) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    NightVisionBadge("暗红夜视")
-                }
                 if (dimmed) {
                     Text(
-                        text = " · 屏幕已调暗",
+                        text = " · 已调暗",
                         style = StardustType.constellationLabel,
                         color = colors.textSecondary,
                     )
                 }
+                Spacer(modifier = Modifier.weight(1f))
+                if (active.nightVision) {
+                    NightVisionBadge("暗红夜视")
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = modeTag,
+                    style = StardustType.focusModeTag,
+                    color = colors.textMuted,
+                    modifier = Modifier.semantics {
+                        contentDescription = if (active.isUnlimited) {
+                            "无限制模式"
+                        } else {
+                            "定时 ${active.plannedMinutes} 分钟"
+                        }
+                    },
+                )
             }
-            Text(
-                text = clock,
-                style = StardustType.focusClock,
-                color = colors.textPrimary,
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .semantics { contentDescription = "剩余专注时间，点按屏幕可结束专注" },
-            )
-            Text(
-                text = "轻触屏幕可提前结束",
-                style = StardustType.numericMeta,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(top = 2.dp),
-            )
             Spacer(modifier = Modifier.weight(1f))
+            // Instrument typography: CURRENT TIME caption, the system wall
+            // clock as the hero, a quiet wide-tracked date line, one hairline
+            // and the secondary countdown/count-up timer underneath.
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "CURRENT TIME",
+                    style = StardustType.focusClockCaption,
+                    color = colors.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = wallTime,
+                    style = StardustType.focusWallClock,
+                    color = colors.textPrimary,
+                    modifier = Modifier.semantics {
+                        contentDescription = "当前时间 $wallTime"
+                    },
+                )
+                Text(
+                    text = wallDate,
+                    style = StardustType.focusDate,
+                    color = colors.textMuted,
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .semantics { contentDescription = wallDate },
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(top = 28.dp, bottom = 22.dp)
+                        .width(48.dp)
+                        .height(stardustHairline())
+                        .background(colors.hairlineStrong),
+                )
+                Text(
+                    text = timerText,
+                    style = StardustType.focusTimer,
+                    color = colors.textSecondary,
+                    modifier = Modifier.semantics {
+                        contentDescription = "$timerText，长按或上滑可结束专注"
+                    },
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            // Quiet, centered exit hint above the bottom status row (10–11sp,
+            // 0.08em, low-opacity secondary ink). The row keeps only the star
+            // count on the left and the night-vision toggle on the right.
+            Text(
+                text = "长按或上滑可提前结束",
+                style = StardustType.focusExitHint,
+                color = colors.textSecondary.copy(alpha = 0.42f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -630,7 +772,10 @@ internal fun FocusSummaryScreen(
                 color = colors.textSecondary,
                 modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
             )
-            SummaryMetricRow(label = "计划时长", value = "${summary.plannedMinutes} 分钟")
+            SummaryMetricRow(
+                label = "计划时长",
+                value = FocusDurations.label(summary.plannedMinutes),
+            )
             SummaryMetricRow(label = "实际沉浸", value = "${summary.actualMinutes} 分钟")
             SummaryMetricRow(label = "本次落星", value = "${summary.starsCreatedCount} 颗")
             if (!summary.recordSaved) {

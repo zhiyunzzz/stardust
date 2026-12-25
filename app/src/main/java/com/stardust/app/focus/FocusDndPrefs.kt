@@ -124,7 +124,7 @@ class FocusSessionPrefs(private val store: FocusPrefsStore) {
         val startedElapsed = store.readLong(KEY_STARTED_ELAPSED) ?: return null
         val startedWall = store.readLong(KEY_STARTED_WALL) ?: return null
         val planned = store.readInt(KEY_PLANNED_MINUTES) ?: return null
-        if (planned !in FocusDurations.MIN_MINUTES..FocusDurations.MAX_MINUTES) return null
+        if (!FocusDurations.isValidSelection(planned)) return null
         return FocusPersistedSession(
             sessionId = sessionId,
             startedAtElapsed = startedElapsed,
@@ -185,9 +185,25 @@ object FocusDurations {
     const val MIN_MINUTES = 5
     const val MAX_MINUTES = 180
     const val DEFAULT_MINUTES = 25
+    /**
+     * Room / prefs sentinel for the unlimited mode. The `focus_sessions`
+     * schema is untouched: unlimited sessions persist `plannedMinutes = 0`
+     * (already a valid non-negative value for export/import) and store the
+     * real elapsed minutes in `actualMinutes`.
+     */
+    const val UNLIMITED_MINUTES = 0
     val presets = listOf(15, 25, 45, 60)
 
-    fun clampMinutes(minutes: Int): Int = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
+    fun isUnlimited(minutes: Int): Boolean = minutes == UNLIMITED_MINUTES
+
+    fun isValidSelection(minutes: Int): Boolean =
+        isUnlimited(minutes) || minutes in MIN_MINUTES..MAX_MINUTES
+
+    fun clampMinutes(minutes: Int): Int =
+        if (isUnlimited(minutes)) UNLIMITED_MINUTES else minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
+
+    fun label(minutes: Int): String =
+        if (isUnlimited(minutes)) "无限制" else "$minutes 分钟"
 }
 
 interface InterruptionFilterGateway {

@@ -171,12 +171,25 @@ internal fun FocusHost(
                 dimmed = false
                 break
             }
-            val remaining = current.active?.remainingMillis(now) ?: 0L
-            val untilNextSecond = remaining % 1000L
-            val waitMillis = if (remaining <= 0L) {
-                100L
-            } else {
-                (if (untilNextSecond == 0L) 1000L else untilNextSecond).coerceAtLeast(50L)
+            val activeNow = current.active
+            val waitMillis = when {
+                activeNow == null -> 100L
+                activeNow.isUnlimited -> {
+                    // Unlimited never counts down: align ticks to the elapsed
+                    // count-up second boundary instead of remainingMillis().
+                    val elapsed = activeNow.elapsedMillis(now)
+                    val untilNextSecond = 1000L - (elapsed % 1000L)
+                    (if (untilNextSecond == 0L) 1000L else untilNextSecond).coerceAtLeast(50L)
+                }
+                else -> {
+                    val remaining = activeNow.remainingMillis(now)
+                    val untilNextSecond = remaining % 1000L
+                    if (remaining <= 0L) {
+                        100L
+                    } else {
+                        (if (untilNextSecond == 0L) 1000L else untilNextSecond).coerceAtLeast(50L)
+                    }
+                }
             }
             delay(waitMillis)
         }
