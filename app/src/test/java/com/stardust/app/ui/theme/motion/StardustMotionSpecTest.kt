@@ -38,6 +38,10 @@ class StardustMotionSpecTest {
         assertEquals(120, StardustMotionSpec.TimerIn)
         assertEquals(160, StardustMotionSpec.FocusOut)
         assertEquals(240, StardustMotionSpec.NightVisionOut)
+
+        // Scene 3 — instrument press feedback.
+        assertEquals(90, StardustMotionSpec.PressIn)
+        assertEquals(160, StardustMotionSpec.PressOut)
     }
 
     @Test

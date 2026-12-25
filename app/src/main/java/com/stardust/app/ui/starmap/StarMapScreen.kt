@@ -954,15 +954,15 @@ internal fun StarMapScreen(
                     }
 
                     // Fit All stays hidden at the default camera and fades in on
-                    // the lower right only after a pan/zoom deviation. Same 58dp
-                    // centre line above the nav bar as the 76dp glass "+" (30+28
-                    // = 20+38 = 58dp).
+                    // the lower right only after a pan/zoom deviation. Same 56dp
+                    // centre line above the nav bar as the 72dp reticle "+"
+                    // (28+28 = 20+36 = 56dp).
                     if (fitAllAlpha > 0.01f) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .navigationBarsPadding()
-                                .padding(end = 20.dp, bottom = 30.dp)
+                                .padding(end = 20.dp, bottom = 28.dp)
                                 .size(56.dp)
                                 .graphicsLayer { alpha = fitAllAlpha }
                                 .border(
@@ -986,6 +986,7 @@ internal fun StarMapScreen(
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
                             .padding(bottom = 20.dp),
+                        animatorEnabled = systemMode.animatorEnabled,
                         onClick = { quickCaptureOpen = true },
                     )
 

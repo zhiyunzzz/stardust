@@ -74,6 +74,14 @@ object StardustMotionSpec {
     /** Leaving night vision back to the stored appearance. */
     const val NightVisionOut = 240
 
+    // ---- Scene 3: instrument press feedback ----
+
+    /** Press-in: the disc inverts to the accent fill. */
+    const val PressIn = 90
+
+    /** Release: back to the resting fill. */
+    const val PressOut = 160
+
     // ---- Easing curves (all monotonic, no overshoot) ----
 
     /** Shutter opening: very fast start, long quiet settle. */
