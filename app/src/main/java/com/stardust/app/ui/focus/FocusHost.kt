@@ -37,9 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -60,10 +62,12 @@ import com.stardust.app.focus.stopFocusLockTaskIfNeeded
 import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.StarRenderSnapshot
 import com.stardust.app.ui.starmap.StarfieldSystemMode
-import com.stardust.app.ui.theme.DeepSpacePalette
+import com.stardust.app.ui.theme.LocalStardustPalette
 import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.motion.StardustHaptics
+import com.stardust.app.ui.theme.motion.StardustMotionSpec
 import com.stardust.app.ui.theme.stardustHairline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -350,6 +354,7 @@ private fun FocusEscapeConfirmOverlay(
     confirming: Boolean,
 ) {
     val colors = StardustTheme.colors
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(confirming) }
     val scrimInteraction = remember { MutableInteractionSource() }
@@ -406,7 +411,11 @@ private fun FocusEscapeConfirmOverlay(
                     text = "继续专注",
                     enabled = !busy,
                     modifier = Modifier.weight(1f),
-                    onClick = onCancel,
+                    onClick = {
+                        // Backing out of the abort keeps focusing: tactile reject.
+                        haptic.performHapticFeedback(StardustHaptics.reject())
+                        onCancel()
+                    },
                 )
                 ActionButton(
                     text = if (busy) "正在收束…" else "确认结束",
@@ -415,6 +424,7 @@ private fun FocusEscapeConfirmOverlay(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         if (!busy) {
+                            haptic.performHapticFeedback(StardustHaptics.confirm())
                             busy = true
                             scope.launch {
                                 onConfirm()
@@ -430,22 +440,36 @@ private fun FocusEscapeConfirmOverlay(
 }
 
 /**
- * Keeps system bars synchronized with the active palette. S5 stays on
- * [DeepSpacePalette] across every focus phase; the 240ms tint transition is
- * preserved so bar colours remain synchronized with the page background.
+ * Keeps system bars synchronized with the active palette. The palette is read
+ * from [LocalStardustPalette] (ThemeSpec-derived) by default, so themed
+ * presets and the full-page night-vision stage drive the bars too. Entering
+ * night vision tints over [StardustMotionSpec.NightVision]; leaving it (or any
+ * other palette change) uses [StardustMotionSpec.NightVisionOut]. Both ease
+ * with the monotonic [StardustMotionSpec.NightFade], never a spring.
  * API 35+ ignores explicit bar colours under edge-to-edge, where transparent
  * bars already reveal the themed background.
  */
 @Composable
-internal fun StardustSystemBars(palette: StardustPalette = DeepSpacePalette) {
+internal fun StardustSystemBars(palette: StardustPalette = LocalStardustPalette.current) {
+    val barsMotion = if (palette.isNightVision) {
+        tween<Color>(
+            durationMillis = StardustMotionSpec.NightVision,
+            easing = StardustMotionSpec.NightFade,
+        )
+    } else {
+        tween<Color>(
+            durationMillis = StardustMotionSpec.NightVisionOut,
+            easing = StardustMotionSpec.NightFade,
+        )
+    }
     val top by animateColorAsState(
         targetValue = palette.backgroundTop,
-        animationSpec = tween(durationMillis = 240),
+        animationSpec = barsMotion,
         label = "statusBarTop",
     )
     val bottom by animateColorAsState(
         targetValue = palette.backgroundBottom,
-        animationSpec = tween(durationMillis = 240),
+        animationSpec = barsMotion,
         label = "navigationBarBottom",
     )
     val view = LocalView.current

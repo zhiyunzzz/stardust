@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,9 +45,11 @@ fun StardustGlassAddButton(
     val colors = StardustTheme.colors
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val glassShape = CircleShape
-    val dustColor = if (colors.isNightVision) colors.textSecondary else Color(0xFFD8DCE4)
-    val rimColor = if (colors.isNightVision) colors.accentPrimary else Color.White
-    val plusColor = if (colors.isNightVision) colors.textPrimary else Color(0xFFF4F7FC)
+    // Every tint comes from the ThemeSpec-derived palette so all four presets
+    // stay in their own light; night vision keeps its locked dark-red set.
+    val dustColor = if (colors.isNightVision) colors.textSecondary else colors.starUncategorized
+    val rimColor = colors.accentPrimary
+    val plusColor = colors.textPrimary
     Box(
         modifier = modifier
             .size(76.dp)

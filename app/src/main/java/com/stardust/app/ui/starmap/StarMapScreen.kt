@@ -40,7 +40,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -81,6 +80,8 @@ import com.stardust.app.ui.settings.StardustSettingsScreen
 import com.stardust.app.ui.timelapse.StarTimelapseScreen
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.motion.StardustHaptics
+import com.stardust.app.ui.theme.paletteFromThemeSpec
 import com.stardust.app.ui.theme.stardustHairline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -152,8 +153,17 @@ fun StarMapRoute(
         }
     }
 
+    // The focus stage wraps itself in a night-vision StardustTheme, but the
+    // system bars sit outside that wrapper. Mirror the active focus appearance
+    // here so the bars tint with the same ThemeSpec-derived palette.
+    val focusNightVisionActive = focusState.active?.nightVision == true &&
+        (focusState.phase == FocusPhase.ACTIVE || focusState.phase == FocusPhase.ESCAPE_CONFIRM)
+    val systemBarPalette = remember(themeSpec, focusNightVisionActive) {
+        paletteFromThemeSpec(themeSpec, themeSpec.isNightVision || focusNightVisionActive)
+    }
+
     StardustTheme(spec = themeSpec) {
-        StardustSystemBars()
+        StardustSystemBars(palette = systemBarPalette)
         StarMapScreen(
             snapshot = snapshot,
             stars = stars,
@@ -365,7 +375,8 @@ internal fun StarMapScreen(
     // loop at 880ms; this callback only flips the state and performs haptics.
     val handleBlankPressConfirm: (BlankPressState.Active) -> Unit = { active ->
         if (blankPress === active) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            // Dial lock-in is a deliberate confirmation, not a pickup tick.
+            haptic.performHapticFeedback(StardustHaptics.confirm())
             blankPress = BlankPressState.Confirmed(
                 origin = active.origin,
                 startedAtMillis = active.startedAtMillis,
@@ -379,7 +390,7 @@ internal fun StarMapScreen(
         val starId = pendingLandingStarId ?: return@LaunchedEffect
         if (snapshot.byId[starId] == null) return@LaunchedEffect
         onPendingLandingConsumed()
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        haptic.performHapticFeedback(StardustHaptics.tick())
         startDevelop(starId)
     }
 
@@ -677,7 +688,7 @@ internal fun StarMapScreen(
                                                 node.posY * currentDensityPx,
                                             )
                                             accumulated = Offset.Zero
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            haptic.performHapticFeedback(StardustHaptics.tick())
                                             dragState = StarDragState(node.id, startWorld, false)
                                         }
                                     },
@@ -1062,7 +1073,7 @@ internal fun StarMapScreen(
                         }
                     },
                     onReignited = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptic.performHapticFeedback(StardustHaptics.tick())
                     },
                 )
             }
@@ -1132,7 +1143,7 @@ internal fun StarMapScreen(
                         detailStarId = null
                         focusController?.registerStarCreated()
                         startDevelop(star.id)
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptic.performHapticFeedback(StardustHaptics.tick())
                     },
                 )
             }
