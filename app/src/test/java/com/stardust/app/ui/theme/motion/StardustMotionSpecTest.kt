@@ -33,8 +33,8 @@ class StardustMotionSpecTest {
         assertEquals(80, StardustMotionSpec.AbortOut)
         assertEquals(160, StardustMotionSpec.SheetShift)
         assertEquals(120, StardustMotionSpec.OptionTick)
-        assertEquals(200, StardustMotionSpec.NightVision)
-        assertEquals(220, StardustMotionSpec.TypeSwap)
+        assertEquals(320, StardustMotionSpec.NightVision)
+        assertEquals(180, StardustMotionSpec.TypeSwap)
         assertEquals(120, StardustMotionSpec.TimerIn)
         assertEquals(160, StardustMotionSpec.FocusOut)
         assertEquals(240, StardustMotionSpec.NightVisionOut)
@@ -42,6 +42,10 @@ class StardustMotionSpecTest {
         // Scene 3 — instrument press feedback.
         assertEquals(90, StardustMotionSpec.PressIn)
         assertEquals(160, StardustMotionSpec.PressOut)
+
+        // Scene 4 — edge vernier.
+        assertEquals(140, StardustMotionSpec.VernierIn)
+        assertEquals(320, StardustMotionSpec.VernierOut)
     }
 
     @Test

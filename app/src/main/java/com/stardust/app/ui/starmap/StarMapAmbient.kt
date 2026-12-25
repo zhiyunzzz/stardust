@@ -364,6 +364,11 @@ object StarMapDevelop {
  * Edge vernier: hairline ticks that slide against the camera offset. The
  * ruler is purely visual (6dp pitch, 5th tick slightly longer) and uses the
  * theme's low-contrast tick token so it never competes with stars.
+ *
+ * Ticks carry two alpha states: bright while the camera is moving so the
+ * ruler reads as a measuring instrument, and a resting alpha that sinks back
+ * once the camera settles. [activity] blends between them (0 = resting,
+ * 1 = moving).
  */
 object StarMapVernier {
     const val SPACING_DP = 6f
@@ -371,8 +376,17 @@ object StarMapVernier {
     const val MAJOR_LENGTH_DP = 7f
     const val MAJOR_EVERY = 5
     const val DAMPING = 0.55f
-    const val MINOR_ALPHA = 0.16f
-    const val MAJOR_ALPHA = 0.32f
+
+    /** Tick alpha while the camera is moving. */
+    const val MINOR_ALPHA = 0.40f
+    const val MAJOR_ALPHA = 0.56f
+
+    /** Tick alpha once the camera has settled. */
+    const val MINOR_ALPHA_RESTING = 0.08f
+    const val MAJOR_ALPHA_RESTING = 0.14f
+
+    /** Quiet period after the last camera move before the ruler dims. */
+    const val SETTLE_MS = 240L
 
     data class Tick(
         val positionPx: Float,
@@ -386,11 +400,15 @@ object StarMapVernier {
         cameraOffsetPx: Float,
         densityPx: Float,
         spacingDp: Float = SPACING_DP,
+        activity: Float = 1f,
     ): List<Tick> {
         if (!axisLengthPx.isFinite() || axisLengthPx <= 0f) return emptyList()
         if (!cameraOffsetPx.isFinite() || !densityPx.isFinite() || densityPx <= 0f) return emptyList()
         val spacingPx = spacingDp * densityPx
         if (spacingPx <= 0f) return emptyList()
+        val blend = if (activity.isFinite()) activity.coerceIn(0f, 1f) else 0f
+        val minorAlpha = MINOR_ALPHA_RESTING + (MINOR_ALPHA - MINOR_ALPHA_RESTING) * blend
+        val majorAlpha = MAJOR_ALPHA_RESTING + (MAJOR_ALPHA - MAJOR_ALPHA_RESTING) * blend
         val shift = -cameraOffsetPx * DAMPING
         var index = ceil((0f - shift) / spacingPx).toInt()
         val out = ArrayList<Tick>()
@@ -404,7 +422,7 @@ object StarMapVernier {
                 out += Tick(
                     positionPx = pos,
                     lengthPx = (if (major) MAJOR_LENGTH_DP else MINOR_LENGTH_DP) * densityPx,
-                    alpha = if (major) MAJOR_ALPHA else MINOR_ALPHA,
+                    alpha = if (major) majorAlpha else minorAlpha,
                     major = major,
                 )
                 emitted++

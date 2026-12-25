@@ -323,17 +323,66 @@ class StarMapAmbientTest {
         assertEquals(0f, ticks.first().positionPx, 0.001f)
         assertTrue(ticks.first().major)
         assertEquals(7f * density, ticks.first().lengthPx, 0.001f)
-        assertEquals(0.32f, ticks.first().alpha, 0.0001f)
+        assertEquals(0.56f, ticks.first().alpha, 0.0001f)
         assertEquals(18f, ticks[1].positionPx, 0.001f)
         assertFalse(ticks[1].major)
         assertEquals(3f * density, ticks[1].lengthPx, 0.001f)
-        assertEquals(0.16f, ticks[1].alpha, 0.0001f)
+        assertEquals(0.40f, ticks[1].alpha, 0.0001f)
         assertEquals(90f, ticks[5].positionPx, 0.001f)
         assertTrue(ticks[5].major)
         assertEquals(12, ticks.count { it.major })
         for (i in 1 until ticks.size) {
             assertEquals(6f * density, ticks[i].positionPx - ticks[i - 1].positionPx, 0.001f)
         }
+    }
+
+    @Test
+    fun vernier_dimsToRestingAlphaAndBlendsWithActivity() {
+        val density = 3f
+        // Resting: the ruler sinks back once the camera has settled.
+        val resting = StarMapVernier.ticks(
+            axisLengthPx = 1000f,
+            cameraOffsetPx = 0f,
+            densityPx = density,
+            activity = 0f,
+        )
+        assertEquals(0.14f, resting.first().alpha, 0.0001f)
+        assertEquals(0.08f, resting[1].alpha, 0.0001f)
+        // Moving: the default state is the bright instrument alpha.
+        val moving = StarMapVernier.ticks(1000f, 0f, density)
+        assertEquals(StarMapVernier.MAJOR_ALPHA, moving.first().alpha, 0.0001f)
+        assertEquals(StarMapVernier.MINOR_ALPHA, moving[1].alpha, 0.0001f)
+        // Geometry is identical in both states; only alpha differs.
+        assertEquals(resting.size, moving.size)
+        for (i in resting.indices) {
+            assertEquals(resting[i].positionPx, moving[i].positionPx, 0.001f)
+            assertEquals(resting[i].major, moving[i].major)
+        }
+        // Mid-blend stays between the two states and monotonic in activity.
+        var previous = 0f
+        for (step in 0..10) {
+            val activity = step / 10f
+            val ticks = StarMapVernier.ticks(1000f, 0f, density, activity = activity)
+            val major = ticks.first().alpha
+            assertTrue(
+                "major alpha out of range at $activity: $major",
+                major >= StarMapVernier.MAJOR_ALPHA_RESTING - 1e-4f &&
+                    major <= StarMapVernier.MAJOR_ALPHA + 1e-4f,
+            )
+            assertTrue("major alpha moved backwards at $activity", major >= previous - 1e-5f)
+            previous = major
+        }
+        // The blend is linear: the midpoint sits exactly halfway.
+        val midpoint = StarMapVernier.ticks(1000f, 0f, density, activity = 0.5f)
+        assertEquals(0.35f, midpoint.first().alpha, 0.0001f)
+        assertEquals(0.24f, midpoint[1].alpha, 0.0001f)
+        // Out-of-range / non-finite activity is clamped, never NaN.
+        val over = StarMapVernier.ticks(1000f, 0f, density, activity = 4f)
+        assertEquals(0.56f, over.first().alpha, 0.0001f)
+        val under = StarMapVernier.ticks(1000f, 0f, density, activity = -2f)
+        assertEquals(0.14f, under.first().alpha, 0.0001f)
+        val nan = StarMapVernier.ticks(1000f, 0f, density, activity = Float.NaN)
+        assertEquals(0.14f, nan.first().alpha, 0.0001f)
     }
 
     @Test

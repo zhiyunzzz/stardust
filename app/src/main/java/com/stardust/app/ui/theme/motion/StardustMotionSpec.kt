@@ -60,10 +60,10 @@ object StardustMotionSpec {
     const val OptionTick = 120
 
     /** Entering full-page night vision. */
-    const val NightVision = 200
+    const val NightVision = 320
 
     /** Focus type scale swap. */
-    const val TypeSwap = 220
+    const val TypeSwap = 180
 
     /** Timer entrance. */
     const val TimerIn = 120
@@ -81,6 +81,14 @@ object StardustMotionSpec {
 
     /** Release: back to the resting fill. */
     const val PressOut = 160
+
+    // ---- Scene 4: edge vernier (star-map ruler) ----
+
+    /** Ruler ticks brighten while the camera is moving. */
+    const val VernierIn = 140
+
+    /** Ruler ticks dim back to the resting alpha once the camera settles. */
+    const val VernierOut = 320
 
     // ---- Easing curves (all monotonic, no overshoot) ----
 

@@ -1,5 +1,6 @@
 package com.stardust.app.ui.starmap
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -29,8 +31,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.motion.StardustMotionSpec
 import com.stardust.app.ui.theme.stardustHairline
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * S9 ambient overlay for the star map's quiet-playground details:
@@ -43,6 +48,12 @@ import kotlinx.coroutines.delay
  * lambda that reads `viewportState` / `ambientNanos`; when no flight is active
  * nothing here writes state, so the idle map keeps zero redraws. The frame
  * loop starts only while a meteor or develop flight is in flight.
+ *
+ * The vernier's alpha state machine is driven by camera motion only: a
+ * `snapshotFlow` on the camera flips a local "moving" flag, the brightness is
+ * animated on an [Animatable] that is read exclusively inside the draw lambda,
+ * so panning never recomposes this composable and a settled map writes
+ * nothing.
  */
 @Composable
 internal fun StarMapAmbientOverlay(
@@ -77,6 +88,51 @@ internal fun StarMapAmbientOverlay(
         }
     }
 
+    // Vernier activity: 0 = resting alpha, 1 = moving alpha. Only the
+    // activity/settle flip drives it, never the per-frame camera value, and
+    // the value is read inside the draw lambda below.
+    val vernierActivity = remember { Animatable(0f) }
+    // The state machine lives for the whole composition and reads the latest
+    // camera State through rememberUpdatedState: `viewportState` itself is
+    // re-created whenever the default fit changes (stars added / removed,
+    // canvas resized), and restarting the effect would drop `moving` while
+    // the Animatable keeps its value, leaving the ruler stuck bright.
+    val currentViewport by rememberUpdatedState(viewportState)
+    LaunchedEffect(Unit) {
+        var last = currentViewport.value
+        var moving = false
+        var settleJob: Job? = null
+        snapshotFlow { currentViewport.value }.collect { camera ->
+            if (camera == last) return@collect
+            last = camera
+            settleJob?.cancel()
+            settleJob = null
+            if (!moving) {
+                moving = true
+                launch {
+                    vernierActivity.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = StardustMotionSpec.VernierIn,
+                            easing = StardustMotionSpec.Detent,
+                        ),
+                    )
+                }
+            }
+            settleJob = launch {
+                delay(StarMapVernier.SETTLE_MS)
+                moving = false
+                vernierActivity.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = StardustMotionSpec.VernierOut,
+                        easing = StardustMotionSpec.NightFade,
+                    ),
+                )
+            }
+        }
+    }
+
     val colors = StardustTheme.colors
     val density = LocalDensity.current
     val densityPx = density.density
@@ -86,15 +142,17 @@ internal fun StarMapAmbientOverlay(
         val camera = viewportState.value
         val now = ambientNanos.longValue
 
-        // Edge vernier: top edge follows panX, left edge follows panY.
+        // Edge vernier: top edge follows panX, left edge follows panY. The
+        // ruler brightens while the camera moves and sinks back once settled.
+        val activity = vernierActivity.value
         drawVernierEdge(
-            ticks = StarMapVernier.ticks(size.width, camera.offset.x, densityPx),
+            ticks = StarMapVernier.ticks(size.width, camera.offset.x, densityPx, activity = activity),
             color = colors.tickMuted,
             strokePx = hairlinePx,
             horizontal = true,
         )
         drawVernierEdge(
-            ticks = StarMapVernier.ticks(size.height, camera.offset.y, densityPx),
+            ticks = StarMapVernier.ticks(size.height, camera.offset.y, densityPx, activity = activity),
             color = colors.tickMuted,
             strokePx = hairlinePx,
             horizontal = false,

@@ -606,16 +606,20 @@ internal fun FocusActiveScreen(
             }
             Spacer(modifier = Modifier.weight(1f))
             // Quiet, centered exit hint above the bottom status row (10–11sp,
-            // 0.08em, low-opacity secondary ink). The row keeps only the star
-            // count on the left and the night-vision toggle on the right.
+            // 0.08em, secondary ink at 0.62 alpha — 0.70 under night vision so
+            // the dark-red page keeps the same readable weight). The row keeps
+            // only the star count on the left and the night-vision toggle on
+            // the right.
             Text(
                 text = "长按或上滑可提前结束",
                 style = StardustType.focusExitHint,
-                color = colors.textSecondary.copy(alpha = 0.42f),
+                color = colors.textSecondary.copy(
+                    alpha = if (colors.isNightVision) 0.70f else 0.62f,
+                ),
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 18.dp),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

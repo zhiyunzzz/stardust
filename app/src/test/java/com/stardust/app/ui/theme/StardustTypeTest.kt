@@ -55,7 +55,7 @@ class StardustTypeTest {
     fun sizesAndLineHeights_matchTheSpecTable() {
         val specs = listOf(
             Spec("focusClock", type.focusClock, 44f, 48f),
-            Spec("focusWallClock", type.focusWallClock, 62f, 68f),
+            Spec("focusWallClock", type.focusWallClock, 62f, 72f),
             Spec("focusTimer", type.focusTimer, 16f, 22f),
             Spec("focusModeTag", type.focusModeTag, 10f, 13f),
             Spec("focusClockCaption", type.focusClockCaption, 10f, 13f),
@@ -105,7 +105,7 @@ class StardustTypeTest {
     fun trackedRoles_useTheSpecifiedEmTracking() {
         val tracked = mapOf(
             "focusClock" to 0.02f,
-            "focusWallClock" to -0.01f,
+            "focusWallClock" to 0f,
             "focusTimer" to 0.05f,
             "focusModeTag" to 0.16f,
             "focusClockCaption" to 0.22f,

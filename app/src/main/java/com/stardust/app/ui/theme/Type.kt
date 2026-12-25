@@ -42,14 +42,14 @@ val StardustType = StardustTypography(
         fontFeatureSettings = "tnum",
     ),
     // L3 focus running page: system wall clock is the hero (60–64sp light,
-    // tabular, slightly tightened); the countdown / count-up timer sits below
+    // tabular, untracked); the countdown / count-up timer sits below
     // at 16–18sp, and the top bar carries a quiet wide-tracked mode tag.
     focusWallClock = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Light,
         fontSize = 62.sp,
-        lineHeight = 68.sp,
-        letterSpacing = (-0.01f).em,
+        lineHeight = 72.sp,
+        letterSpacing = 0.em,
         fontFeatureSettings = "tnum",
     ),
     focusTimer = TextStyle(
