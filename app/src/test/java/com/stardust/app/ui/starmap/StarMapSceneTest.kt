@@ -27,11 +27,13 @@ import org.junit.Test
 class StarMapSceneTest {
     private val day = 24L * 60 * 60 * 1000
     private val now = 10L * day
-    private val blueHex = "#8AB4C8"
     private val blue = Color(0xFF8AB4C8)
+    // Deliberately passed unsorted: colour mapping uses DAO order (sortOrder),
+    // and the Room colorHex values are stale storage-only swatches.
     private val categories = listOf(
-        CategoryEntity(id = "dev", name = "项目开发", colorHex = blueHex, createdAt = 1),
-        CategoryEntity(id = "bad", name = "坏色值", colorHex = "not-a-colour", createdAt = 2),
+        CategoryEntity(id = "bad", name = "坏色值", colorHex = "not-a-colour", sortOrder = 2, createdAt = 3),
+        CategoryEntity(id = "dev", name = "项目开发", colorHex = "#123456", sortOrder = 1, createdAt = 2),
+        CategoryEntity(id = "daily", name = "日常", colorHex = "#FF00FF", sortOrder = 0, createdAt = 1),
     )
 
     @Test
@@ -51,15 +53,19 @@ class StarMapSceneTest {
     }
 
     @Test
-    fun categoryColorMap_skipsMalformedRowsAndKeepsGoodOnes() {
-        val map = categoryColorMap(categories)
-        assertEquals(setOf("dev"), map.keys)
-        assertColorEquals(blue, map.getValue("dev"))
+    fun categoryColorMap_followsPaletteMineralsInsteadOfRoomColorHex() {
+        val map = categoryColorMap(categories, DeepSpacePalette)
+        assertEquals(setOf("daily", "dev", "bad"), map.keys)
+        assertColorEquals(StarSpectrum.Daily, map.getValue("daily"))
+        assertColorEquals(StarSpectrum.Development, map.getValue("dev"))
+        assertColorEquals(StarSpectrum.Writing, map.getValue("bad"))
+        // Neither the malformed nor the stale hex is consulted for star colour.
+        assertEquals("not-a-colour", categories.single { it.id == "bad" }.colorHex)
     }
 
     @Test
     fun starColorFor_fallsBackToSilverThenMapsThroughRedVision() {
-        val map = categoryColorMap(categories)
+        val map = categoryColorMap(categories, DeepSpacePalette)
         assertColorEquals(StarSpectrum.Uncategorized, starColorFor(null, map, DeepSpacePalette))
         assertColorEquals(StarSpectrum.Uncategorized, starColorFor("missing", map, DeepSpacePalette))
         assertColorEquals(blue, starColorFor("dev", map, DeepSpacePalette))
@@ -67,6 +73,30 @@ class StarMapSceneTest {
         val night = starColorFor("dev", map, NightVisionPalette)
         assertColorEquals(nightVisionStarColor(blue), night)
         assertTrue("night vision must be a red-dominant palette", night.red > night.green && night.red > night.blue)
+    }
+
+    @Test
+    fun buildStarMapScene_readsMineralsAndUncategorizedFromTheActivePalette() {
+        val minerals = listOf(Color(0xFF202020), Color(0xFF406080), Color(0xFF806040))
+        val custom = DeepSpacePalette.copy(
+            starUncategorized = Color(0xFF334455),
+            starMinerals = minerals,
+        )
+        val snapshot = StarRenderSnapshot.build(
+            listOf(
+                star("d", x = 0f, y = 0f, category = "daily"),
+                star("v", x = 10f, y = 0f, category = "dev"),
+                star("b", x = 20f, y = 0f, category = "bad"),
+                star("u", x = 30f, y = 0f),
+            ),
+            now,
+        )
+        val scene = buildStarMapScene(snapshot, categories, custom, densityPx = 1f)
+        val byId = scene.stars.associateBy { it.node.id }
+        assertColorEquals(minerals[0], byId.getValue("d").color)
+        assertColorEquals(minerals[1], byId.getValue("v").color)
+        assertColorEquals(minerals[2], byId.getValue("b").color)
+        assertColorEquals(custom.starUncategorized, byId.getValue("u").color)
     }
 
     @Test
@@ -269,6 +299,18 @@ class StarMapSceneTest {
         )
         assertEquals(LINK_HIGHLIGHT_ALPHA, linkHighlightAlphaFor(1f), 0f)
         assertEquals(LINK_DIM_HIGHLIGHT_ALPHA, linkHighlightAlphaFor(STAR_DIM_BRIGHTNESS), 0f)
+    }
+
+    @Test
+    fun linkAlphaConstants_alignWithThemeAnchorRangeAndDimBudgets() {
+        assertEquals(0.24f, LINK_BASE_ALPHA, 0f)
+        assertEquals(0.72f, LINK_HIGHLIGHT_ALPHA, 0f)
+        assertTrue(LINK_BASE_ALPHA in 0.24f..0.72f)
+        assertTrue(LINK_HIGHLIGHT_ALPHA in 0.24f..0.72f)
+        assertTrue(LINK_DIMMED_ALPHA <= LINK_BASE_ALPHA)
+        assertTrue(LINK_DIM_HIGHLIGHT_ALPHA <= LINK_HIGHLIGHT_ALPHA)
+        assertEquals(0.24f, linkAlphaFor(false), 0f)
+        assertEquals(0.72f, linkHighlightAlphaFor(1f), 0f)
     }
 
     private fun star(

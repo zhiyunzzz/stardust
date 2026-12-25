@@ -2,6 +2,7 @@ package com.stardust.app.lan
 
 import com.stardust.app.core.export.JsonValue
 import com.stardust.app.core.export.StardustJson
+import com.stardust.app.core.theme.ThemeRepository
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -60,6 +61,10 @@ private val ALLOWED_STATIC_ASSETS = mapOf(
     "/index.html" to "index.html",
     "/style.css" to "style.css",
     "/app.js" to "app.js",
+    "/theme-core.js" to "theme-core.js",
+    "/darkroom.js" to "darkroom.js",
+    "/darkroom.css" to "darkroom.css",
+    "/theme-spec.schema.json" to "theme-spec.schema.json",
 )
 
 class RunningLanServer(
@@ -89,6 +94,7 @@ object LanHttpServer {
         mutationService: LanStarMutationService,
         staticAssetProvider: LanStaticAssetProvider? = null,
         nowMillis: () -> Long = System::currentTimeMillis,
+        themeRepository: ThemeRepository? = null,
     ): PortBindResult<RunningLanServer> {
         return LanPortBinder.bindFirstAvailablePort(ports = ports) { port ->
             val originValidator = LanOriginValidator(allowedHost = bindAddress, allowedPort = port)
@@ -179,6 +185,10 @@ object LanHttpServer {
                                 ),
                             ),
                         )
+                    }
+
+                    if (themeRepository != null) {
+                        lanThemeRoutes(authManager, themeRepository)
                     }
 
                     post("/api/auth/login") {
@@ -551,7 +561,7 @@ private fun ApplicationCall.applySecurityHeaders() {
     response.header(HttpHeaders.CacheControl, "no-store")
 }
 
-private suspend fun ApplicationCall.respondJson(status: HttpStatusCode, json: String) {
+internal suspend fun ApplicationCall.respondJson(status: HttpStatusCode, json: String) {
     respondText(text = json, contentType = ContentType.Application.Json, status = status)
 }
 
@@ -573,7 +583,7 @@ private suspend fun ApplicationCall.respondMutationFailure(result: LanMutationRe
     }
 }
 
-private suspend fun ApplicationCall.readBoundedBody(): String? {
+internal suspend fun ApplicationCall.readBoundedBody(): String? {
     val declaredLength = request.contentLength()
     if (declaredLength == null) {
         respondJson(
@@ -602,7 +612,7 @@ private suspend fun ApplicationCall.readBoundedBody(): String? {
     return bytes.toString(Charsets.UTF_8)
 }
 
-private suspend fun ApplicationCall.requireSession(authManager: LanAuthManager): LanSession? {
+internal suspend fun ApplicationCall.requireSession(authManager: LanAuthManager): LanSession? {
     val session = authManager.validateSession(extractSessionToken())
     if (session == null) {
         respondJson(

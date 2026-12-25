@@ -2,6 +2,7 @@ package com.stardust.app.lan
 
 import com.stardust.app.core.export.JsonValue
 import com.stardust.app.core.export.StardustJson
+import com.stardust.app.core.theme.ThemeRepository
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.repository.CategoryRepository
@@ -13,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
@@ -42,6 +44,7 @@ class LanServerController(
     private val starRepository: StarRepository,
     private val categoryRepository: CategoryRepository,
     private val clock: AppClock,
+    private val themeRepository: ThemeRepository,
 ) {
     private val lock = Any()
     private val observerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -49,6 +52,7 @@ class LanServerController(
     private var authManager: LanAuthManager? = null
     private var starObserverJob: Job? = null
     private var categoryObserverJob: Job? = null
+    private var themeObserverJob: Job? = null
     private var isStarting: Boolean = false
     private var startGeneration: Long = 0L
 
@@ -92,6 +96,7 @@ class LanServerController(
                 mutationService = mutationService,
                 staticAssetProvider = staticAssetProvider,
                 nowMillis = clock::nowMillis,
+                themeRepository = themeRepository,
             )
         } catch (error: Throwable) {
             return finishStartFailure(
@@ -154,11 +159,12 @@ class LanServerController(
             isStarting = false
             val s = server
             val m = authManager
-            val obs = listOfNotNull(starObserverJob, categoryObserverJob)
+            val obs = listOfNotNull(starObserverJob, categoryObserverJob, themeObserverJob)
             server = null
             authManager = null
             starObserverJob = null
             categoryObserverJob = null
+            themeObserverJob = null
             _state.value = LanServerState.Stopped
             Triple(s, m, obs)
         }
@@ -187,6 +193,7 @@ class LanServerController(
     private fun startChangeObservers(manager: LanAuthManager) {
         starObserverJob?.cancel()
         categoryObserverJob?.cancel()
+        themeObserverJob?.cancel()
         starObserverJob = observerScope.launch {
             starRepository.observeAll().drop(1).collect {
                 val payload = StardustJson.stringify(
@@ -201,6 +208,21 @@ class LanServerController(
                     JsonValue.Obj(linkedMapOf("serverTime" to JsonValue.Num(clock.nowMillis().toDouble()))),
                 )
                 manager.sseHub.broadcast("categories.updated", payload, manager.pinGeneration)
+            }
+        }
+        themeObserverJob = observerScope.launch {
+            themeRepository.state.drop(1).distinctUntilChangedBy { it.version }.collect { state ->
+                val payload = StardustJson.stringify(
+                    JsonValue.Obj(
+                        linkedMapOf(
+                            "event" to JsonValue.Str("theme.updated"),
+                            "version" to JsonValue.Num(state.version.toDouble()),
+                            "spec" to state.spec.toJson(),
+                            "serverTime" to JsonValue.Num(clock.nowMillis().toDouble()),
+                        ),
+                    ),
+                )
+                manager.sseHub.broadcast("theme.updated", payload, manager.pinGeneration)
             }
         }
     }

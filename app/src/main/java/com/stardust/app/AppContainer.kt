@@ -3,6 +3,9 @@ package com.stardust.app
 import android.content.Context
 import android.os.SystemClock
 import com.stardust.app.core.capture.QuickCaptureDraftStore
+import com.stardust.app.core.theme.ThemeDefaults
+import com.stardust.app.core.theme.ThemeFileStore
+import com.stardust.app.core.theme.ThemeRepository
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.repository.CategoryRepository
@@ -17,6 +20,7 @@ import com.stardust.app.focus.FocusSessionPrefs
 import com.stardust.app.focus.focusPrefsStore
 import com.stardust.app.focus.isAirplaneModeOn
 import com.stardust.app.lan.LanServerController
+import java.io.File
 import java.util.UUID
 
 /**
@@ -53,6 +57,21 @@ class AppContainer(
      */
     val quickCaptureDraftStore: QuickCaptureDraftStore by lazy { QuickCaptureDraftStore() }
 
+    /** Single source of truth for the declarative theme; persisted as a JSON file, never Room. */
+    val themeDefaults: ThemeDefaults by lazy {
+        val schemaText = appContext.assets.open("theme/theme-spec.schema.json")
+            .bufferedReader(Charsets.UTF_8)
+            .use { it.readText() }
+        ThemeDefaults.load(schemaText)
+    }
+
+    val themeRepository: ThemeRepository by lazy {
+        ThemeRepository(
+            defaults = themeDefaults,
+            store = ThemeFileStore(File(appContext.filesDir, "theme"), themeDefaults),
+        )
+    }
+
     private val focusPrefsStore by lazy { appContext.focusPrefsStore() }
 
     private val focusDndManager: FocusDndManager by lazy {
@@ -84,6 +103,7 @@ class AppContainer(
             starRepository = starRepository,
             categoryRepository = categoryRepository,
             clock = clock,
+            themeRepository = themeRepository,
         )
     }
 }

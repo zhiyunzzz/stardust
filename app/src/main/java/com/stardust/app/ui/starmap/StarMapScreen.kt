@@ -107,15 +107,19 @@ fun StarMapRoute(
     val focusSessions: List<FocusSessionEntity> by container.focusRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val focusState by container.focusController.state.collectAsStateWithLifecycle()
+    val themeState by container.themeRepository.state.collectAsStateWithLifecycle()
+    val themeSpec = themeState.spec
+    val themeParams = remember(themeSpec) { themeSpec.starfieldParams() }
 
     var nowMillis by remember { mutableLongStateOf(container.clock.nowMillis()) }
     val systemMode = rememberStarfieldSystemMode()
-    val snapshot = remember(stars, nowMillis, applyDimming) {
+    val snapshot = remember(stars, nowMillis, applyDimming, themeParams.dormancy) {
         StarRenderSnapshot.build(
             stars = stars,
             nowMillis = nowMillis,
-            dimAfterMillis = StarRenderSnapshot.DEFAULT_DIM_AFTER_MILLIS,
+            dimAfterMillis = themeParams.dormancy.windowDays.toLong() * 24L * 60L * 60L * 1000L,
             applyDimming = applyDimming,
+            dormancy = themeParams.dormancy,
         )
     }
 
@@ -139,7 +143,7 @@ fun StarMapRoute(
         }
     }
 
-    StardustTheme {
+    StardustTheme(spec = themeSpec) {
         StardustSystemBars()
         StarMapScreen(
             snapshot = snapshot,
@@ -491,6 +495,7 @@ internal fun StarMapScreen(
                         canvasSize = canvasSize,
                         systemMode = systemMode,
                         selectedBranchIds = selectedBranchIds,
+                        selectedStarId = selectedId,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
                         modifier = Modifier

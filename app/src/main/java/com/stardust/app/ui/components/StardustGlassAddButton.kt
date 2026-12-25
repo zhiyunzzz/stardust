@@ -46,6 +46,9 @@ fun StardustGlassAddButton(
     val colors = StardustTheme.colors
     val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val glassShape = CircleShape
+    val dustColor = if (colors.isNightVision) colors.textSecondary else Color(0xFFD8DCE4)
+    val rimColor = if (colors.isNightVision) colors.accentPrimary else Color.White
+    val plusColor = if (colors.isNightVision) colors.textPrimary else Color(0xFFF4F7FC)
     Box(
         modifier = modifier
             .size(76.dp)
@@ -92,7 +95,7 @@ fun StardustGlassAddButton(
             )
             for ((fx, fy, alpha) in specks) {
                 drawCircle(
-                    color = Color(0xFFD8DCE4).copy(alpha = alpha),
+                    color = dustColor.copy(alpha = alpha),
                     radius = (0.9f + alpha) * density,
                     center = Offset(fx * size.width, fy * size.height),
                 )
@@ -110,9 +113,9 @@ fun StardustGlassAddButton(
                     width = 1.25.dp,
                     brush = Brush.linearGradient(
                         colorStops = arrayOf(
-                            0f to Color.White.copy(alpha = 0.62f),
-                            0.42f to Color.White.copy(alpha = 0.04f),
-                            1f to Color.White.copy(alpha = 0.30f),
+                            0f to rimColor.copy(alpha = 0.62f),
+                            0.42f to rimColor.copy(alpha = 0.04f),
+                            1f to rimColor.copy(alpha = 0.30f),
                         ),
                         start = Offset(12f, 10f),
                         end = Offset(214f, 226f),
@@ -124,14 +127,14 @@ fun StardustGlassAddButton(
         Canvas(modifier = Modifier.size(29.dp)) {
             val stroke = 1.9.dp.toPx()
             drawLine(
-                color = Color(0xFFF4F7FC),
+                color = plusColor,
                 start = Offset(size.width / 2f, 0f),
                 end = Offset(size.width / 2f, size.height),
                 strokeWidth = stroke,
                 cap = StrokeCap.Round,
             )
             drawLine(
-                color = Color(0xFFF4F7FC),
+                color = plusColor,
                 start = Offset(0f, size.height / 2f),
                 end = Offset(size.width, size.height / 2f),
                 strokeWidth = stroke,

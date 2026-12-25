@@ -62,6 +62,9 @@
     dot.classList.toggle('is-offline', !online);
     byId('sync-pill').classList.toggle('is-offline', !online);
     byId('sse-label').textContent = label;
+    document.dispatchEvent(new CustomEvent('stardust:sse-status', {
+      detail: { online: online, label: label },
+    }));
   }
 
   function showPinView(errorText) {
@@ -82,6 +85,9 @@
     }
     input.value = '';
     input.focus();
+    document.dispatchEvent(new CustomEvent('stardust:auth-changed', {
+      detail: { authenticated: false },
+    }));
   }
 
   function showWorkbench() {
@@ -89,6 +95,9 @@
     byId('workbench-view').hidden = false;
     byId('host-badge').textContent = window.location.host;
     applyGridLayout();
+    document.dispatchEvent(new CustomEvent('stardust:auth-changed', {
+      detail: { authenticated: true },
+    }));
   }
 
   function applyGridLayout() {
@@ -160,6 +169,17 @@
       source.addEventListener(evtName, function () {
         loadSnapshot(true);
       });
+    });
+
+    source.addEventListener('theme.updated', function (ev) {
+      try {
+        var payload = JSON.parse(ev.data);
+        if (payload && typeof payload.version === 'number' && payload.spec) {
+          document.dispatchEvent(new CustomEvent('stardust:theme-updated', { detail: payload }));
+        }
+      } catch (_e) {
+        // Ignore malformed theme events; the next GET /api/theme refresh remains authoritative.
+      }
     });
 
     source.onerror = async function () {
@@ -827,6 +847,9 @@
   }
 
   async function bootstrap() {
+    document.addEventListener('stardust:auth-expired', function () {
+      showPinView('会话已失效，请输入最新 PIN');
+    });
     bindEvents();
     var res = await apiFetch('/api/auth/me', { method: 'GET' });
     if (res.ok) {

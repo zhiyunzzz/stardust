@@ -3,6 +3,7 @@ package com.stardust.app.ui.starmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Color
 import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.core.theme.StarfieldParams
 import com.stardust.app.core.theme.StarfieldTuning
@@ -13,11 +14,15 @@ internal fun rememberStarfieldResources(
     densityPx: Float,
     params: StarfieldParams,
     tuning: StarfieldTuning,
-): StarfieldResources = remember(densityPx, params, tuning.l1Density) {
+    normalColor: Color = com.stardust.app.ui.theme.StarSpectrum.Uncategorized,
+    nightColor: Color = Color(0xFF8C3F3A),
+): StarfieldResources = remember(densityPx, params, tuning.l1Density, normalColor, nightColor) {
     StarfieldResources(
         densityPx = densityPx,
         params = params,
         effectiveL1Density = tuning.l1Density,
+        normalColor = normalColor,
+        nightColor = nightColor,
     )
 }
 

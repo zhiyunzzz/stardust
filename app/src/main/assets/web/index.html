@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>星记（Stardust）· 局域网工作台</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/darkroom.css">
 </head>
 <body>
   <!-- PIN 登录视图 -->
@@ -48,6 +49,7 @@
         </div>
       </div>
       <div class="topbar-right">
+        <button id="btn-darkroom" class="btn btn-ghost" type="button" hidden>光学暗房</button>
         <button id="conflict-badge" class="conflict-badge tnum" type="button" hidden>冲突 0</button>
         <button id="btn-toggle-right" class="icon-btn desktop-only" type="button" aria-label="切换右栏">详</button>
         <button id="btn-logout" class="btn btn-ghost" type="button">锁定</button>
@@ -215,6 +217,11 @@
     </div>
   </div>
 
+  <!-- 光学暗房工作台：主题编辑器的全屏不透明覆盖层 -->
+  <section id="darkroom" class="darkroom" aria-label="光学暗房工作台" hidden></section>
+
+  <script src="/theme-core.js"></script>
+  <script src="/darkroom.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

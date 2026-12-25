@@ -13,9 +13,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.stardust.app.core.theme.StarfieldParams
+import com.stardust.app.core.theme.ThemeSpec
 
 /** Provides the active Deep Space or Night Vision palette. */
 val LocalStardustPalette = staticCompositionLocalOf { DeepSpacePalette }
+val LocalStardustThemeSpec = staticCompositionLocalOf<ThemeSpec?> { null }
+val LocalStardustStarfieldParams = staticCompositionLocalOf<StarfieldParams?> { null }
 
 /** Access point for Stardust design tokens inside composables. */
 object StardustTheme {
@@ -36,18 +40,93 @@ object StardustTheme {
 @Composable
 fun StardustTheme(
     nightVision: Boolean = false,
+    spec: ThemeSpec? = null,
     content: @Composable () -> Unit,
 ) {
-    val palette = if (nightVision) NightVisionPalette else DeepSpacePalette
+    val inheritedSpec = LocalStardustThemeSpec.current
+    val effectiveSpec = spec ?: inheritedSpec
+    val effectiveNightVision = nightVision || effectiveSpec?.isNightVision == true
+    val palette = if (effectiveSpec != null) {
+        remember(effectiveSpec, effectiveNightVision) {
+            paletteFromThemeSpec(effectiveSpec, effectiveNightVision)
+        }
+    } else {
+        if (nightVision) NightVisionPalette else DeepSpacePalette
+    }
     val colorScheme = remember(palette) { palette.toColorScheme() }
+    val inheritedParams = LocalStardustStarfieldParams.current
+    val params = if (effectiveSpec != null) {
+        remember(effectiveSpec) { effectiveSpec.starfieldParams() }
+    } else {
+        inheritedParams
+    }
 
-    CompositionLocalProvider(LocalStardustPalette provides palette) {
+    CompositionLocalProvider(
+        LocalStardustPalette provides palette,
+        LocalStardustThemeSpec provides effectiveSpec,
+        LocalStardustStarfieldParams provides params,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = StardustMaterialTypography,
             shapes = StardustMaterialShapes,
             content = content,
         )
+    }
+}
+
+/**
+ * Derives the UI palette from the same ThemeSpec persisted by the LAN
+ * workbench. Night vision reads its locked `nightVision` section; other
+ * presets read `palette`. Hex values are #RRGGBB or #RRGGBBAA.
+ */
+internal fun paletteFromThemeSpec(spec: ThemeSpec, nightVision: Boolean): StardustPalette {
+    val prefix = if (nightVision) "nightVision" else "palette"
+    fun color(path: String): Color = parseSpecColor(spec.string("$prefix.$path"))
+    val base = if (nightVision) NightVisionPalette else DeepSpacePalette
+    // Night vision has no separate line token in its locked section: the
+    // constellation/rails link must use the red-band accent, never the
+    // stored standard palette's pale link colour.
+    val link = if (nightVision) {
+        parseSpecColor(spec.string("nightVision.accent.primary"))
+    } else {
+        parseSpecColor(spec.string("palette.line.link"))
+    }
+    return base.copy(
+        isNightVision = nightVision,
+        backgroundTop = color("background.top"),
+        backgroundMid = color("background.mid"),
+        backgroundBottom = color("background.bottom"),
+        surfaceSheet = color("surface.sheet"),
+        surfaceElevated = color("surface.elevated"),
+        scrim = color("surface.scrim"),
+        hairline = color("line.hairline"),
+        hairlineStrong = color("line.hairlineStrong"),
+        textPrimary = color("text.primary"),
+        textSecondary = color("text.secondary"),
+        textMuted = color("text.muted"),
+        tickMuted = color("text.tick"),
+        accentPrimary = color("accent.primary"),
+        onAccent = color("accent.onPrimary"),
+        dangerMuted = color("danger.stroke"),
+        dangerText = color("danger.text"),
+        dangerSurface = color("danger.surface"),
+        link = link,
+        starUncategorized = parseSpecColor(spec.string("palette.stars.uncategorized")),
+        starMinerals = spec.stringList("palette.stars.minerals").map(::parseSpecColor),
+    )
+}
+
+internal fun parseSpecColor(hex: String): Color {
+    val raw = hex.removePrefix("#")
+    return when (raw.length) {
+        8 -> Color(
+            red = raw.substring(0, 2).toInt(16) / 255f,
+            green = raw.substring(2, 4).toInt(16) / 255f,
+            blue = raw.substring(4, 6).toInt(16) / 255f,
+            alpha = raw.substring(6, 8).toInt(16) / 255f,
+        )
+        else -> Color(0xFF000000L.toInt() or raw.toInt(16))
     }
 }
 

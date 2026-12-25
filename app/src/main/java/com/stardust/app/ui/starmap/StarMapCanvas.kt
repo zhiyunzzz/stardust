@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -31,8 +32,11 @@ import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.core.theme.StarfieldParams
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.ui.theme.NightVisionPalette
+import com.stardust.app.ui.theme.LocalStardustStarfieldParams
+import com.stardust.app.ui.theme.LocalStardustThemeSpec
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.paletteFromThemeSpec
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -58,39 +62,52 @@ internal fun StarMapCanvas(
     canvasSize: IntSize,
     modifier: Modifier = Modifier,
     selectedBranchIds: Set<String> = emptySet(),
+    selectedStarId: String? = null,
     draggingId: String? = null,
     dragWorld: Offset? = null,
     nightVisionStars: Boolean = false,
     systemMode: StarfieldSystemMode,
-    starfieldParams: StarfieldParams = StarfieldParams.Default,
+    starfieldParams: StarfieldParams? = null,
     viewportState: State<StarMapViewport>? = null,
 ) {
     // Live gesture surfaces pass a State so only this canvas invalidates on
     // pan; static callers (focus stage / replay) keep the plain viewport.
     val camera = viewportState?.value ?: viewport
     val colors = StardustTheme.colors
+    val themeSpec = LocalStardustThemeSpec.current
+    val resolvedParams = starfieldParams ?: LocalStardustStarfieldParams.current ?: StarfieldParams.Default
     val effectiveNightVision = nightVisionStars || colors.isNightVision
-    val scenePalette = if (effectiveNightVision) NightVisionPalette else colors
+    val scenePalette = when {
+        colors.isNightVision -> colors
+        effectiveNightVision -> themeSpec?.let { paletteFromThemeSpec(it, nightVision = true) } ?: NightVisionPalette
+        else -> colors
+    }
     val density = LocalDensity.current
     val densityPx = density.density
-    val tuning = remember(starfieldParams, systemMode, effectiveNightVision) {
+    val tuning = remember(resolvedParams, systemMode, effectiveNightVision) {
         StarfieldMath.tuning(
-            params = starfieldParams,
+            params = resolvedParams,
             motionEnabled = systemMode.animatorEnabled,
             powerSaveMode = systemMode.powerSaveMode,
             nightVision = effectiveNightVision,
         )
     }
-    val resources = rememberStarfieldResources(densityPx, starfieldParams, tuning)
+    val resources = rememberStarfieldResources(
+        densityPx = densityPx,
+        params = resolvedParams,
+        tuning = tuning,
+        normalColor = scenePalette.starUncategorized,
+        nightColor = Color(0xFF8C3F3A),
+    )
     val textMeasurer = rememberTextMeasurer(cacheSize = 48)
 
-    val scene = remember(snapshot, categories, scenePalette, densityPx, starfieldParams) {
+    val scene = remember(snapshot, categories, scenePalette, densityPx, resolvedParams) {
         buildStarMapScene(
             snapshot = snapshot,
             categories = categories,
             palette = scenePalette,
             densityPx = densityPx,
-            params = starfieldParams,
+            params = resolvedParams,
         )
     }
     val labelStyle: TextStyle = remember(scenePalette) {
@@ -196,20 +213,38 @@ internal fun StarMapCanvas(
     val minorTickLengthPx = with(density) { 5.dp.toPx() }
     val labelGapPx = with(density) { 4.dp.toPx() }
     val labelLiftPx = with(density) { 14.dp.toPx() }
-    val tickLines = remember(hairlinePx, scenePalette.tickMuted) {
-        TickLineBatch(hairlinePx, scenePalette.tickMuted)
+    val selectedGlyph = remember(scene, selectedStarId) {
+        selectedStarId?.let { id -> scene.stars.firstOrNull { it.node.id == id } }
     }
-
-    val linkLineStyle = remember(starfieldParams.linkPattern, starfieldParams.linkWidthDp, densityPx) {
-        CachedLineStyles(
-            pattern = starfieldParams.linkPattern,
-            nominalWidthPx = max(starfieldParams.linkWidthDp * densityPx, 0.25f),
+    val selectedLabelStyle = remember(scenePalette) {
+        StardustType.starShortTitle.copy(
+            color = scenePalette.textPrimary,
+            fontFeatureSettings = "tnum",
         )
     }
-    val orbitLineStyle = remember(starfieldParams.orbitPattern, starfieldParams.orbitWidthDp, densityPx) {
+    val selectedLabelText = selectedGlyph?.let { "${it.node.shortTitle} · n=${it.node.descendantCount}" }
+    val selectedLabelLayout = remember(selectedLabelText, selectedLabelStyle, textMeasurer, densityPx) {
+        selectedLabelText?.let { textMeasurer.measure(it, style = selectedLabelStyle) }
+    }
+    val tickLines = remember(hairlinePx, scenePalette.tickMuted, densityPx, canvasSize) {
+        TickLineBatch(
+            hairlinePx = hairlinePx,
+            tickMuted = scenePalette.tickMuted,
+            densityPx = densityPx,
+            canvasSize = canvasSize,
+        )
+    }
+
+    val linkLineStyle = remember(resolvedParams.linkPattern, resolvedParams.linkWidthDp, densityPx) {
         CachedLineStyles(
-            pattern = starfieldParams.orbitPattern,
-            nominalWidthPx = starfieldParams.orbitWidthDp * densityPx,
+            pattern = resolvedParams.linkPattern,
+            nominalWidthPx = max(resolvedParams.linkWidthDp * densityPx, 0.25f),
+        )
+    }
+    val orbitLineStyle = remember(resolvedParams.orbitPattern, resolvedParams.orbitWidthDp, densityPx) {
+        CachedLineStyles(
+            pattern = resolvedParams.orbitPattern,
+            nominalWidthPx = resolvedParams.orbitWidthDp * densityPx,
         )
     }
 
@@ -291,6 +326,22 @@ internal fun StarMapCanvas(
                     emphasis = emphasis,
                 )
             }
+            selectedGlyph?.let { selected ->
+                val world = selected.world
+                val ringRadius = selected.radiusPx + 7f * densityPx
+                val ringStroke = Stroke(width = hairlinePx / scale, cap = StrokeCap.Butt)
+                for (quarter in 0 until 4) {
+                    drawArc(
+                        color = scenePalette.accentPrimary.copy(alpha = 0.86f),
+                        startAngle = quarter * 90f + 12f,
+                        sweepAngle = 66f,
+                        useCenter = false,
+                        topLeft = Offset(world.x - ringRadius, world.y - ringRadius),
+                        size = Size(ringRadius * 2f, ringRadius * 2f),
+                        style = ringStroke,
+                    )
+                }
+            }
         }
 
         drawConstellationLabels(
@@ -299,6 +350,29 @@ internal fun StarMapCanvas(
             labelLiftPx = labelLiftPx,
             labelLayouts = labelLayouts,
         )
+        val selected = selectedGlyph
+        val layout = selectedLabelLayout
+        if (selected != null && layout != null) {
+            val scale = camera.scale.coerceAtLeast(0.01f)
+            val anchorX = selected.world.x * scale + camera.offset.x
+            val anchorY = selected.world.y * scale + camera.offset.y
+            val ringPx = selected.radiusPx * scale + 10f * densityPx
+            val start = Offset(anchorX + ringPx, anchorY)
+            val end = Offset(anchorX + ringPx + 16f * densityPx, anchorY - 10f * densityPx)
+            drawLine(
+                color = scenePalette.accentPrimary.copy(alpha = 0.72f),
+                start = start,
+                end = end,
+                strokeWidth = hairlinePx,
+                cap = StrokeCap.Round,
+            )
+            val left = (end.x + 4f * densityPx)
+                .coerceAtMost(size.width - layout.size.width - 4f)
+                .coerceAtLeast(4f)
+            val top = (end.y - layout.size.height / 2f)
+                .coerceIn(4f, (size.height - layout.size.height - 4f).coerceAtLeast(4f))
+            drawText(textLayoutResult = layout, topLeft = Offset(left, top))
+        }
     }
 }
 
@@ -349,6 +423,7 @@ private class CachedLineStyles(
 private const val RA_TICK_WINDOW_HOURS = 6
 private const val DEC_TICK_WINDOW_DEGREES = 30
 private const val MAX_BATCHED_TICK_LINES = 512
+private const val MICRO_GRID_SPACING_DP = 56f
 
 /**
  * Measures every label the celestial rulers can emit once per style/palette.
@@ -394,9 +469,15 @@ private fun buildLabelLayouts(
 private class TickLineBatch(
     hairlinePx: Float,
     tickMuted: Color,
+    densityPx: Float,
+    canvasSize: IntSize,
 ) {
     private val majorLines = FloatArray(MAX_BATCHED_TICK_LINES * 4)
     private val minorLines = FloatArray(MAX_BATCHED_TICK_LINES * 4)
+    private val gridVerticals = FloatArray(64 * 4)
+    private val gridHorizontals = FloatArray(64 * 4)
+    private val microLines: FloatArray
+    private val microLineCount: Int
     private val majorPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         style = AndroidPaint.Style.STROKE
         strokeWidth = hairlinePx
@@ -406,6 +487,43 @@ private class TickLineBatch(
         style = AndroidPaint.Style.STROKE
         strokeWidth = hairlinePx
         color = tickMuted.copy(alpha = 0.08f).toArgb()
+    }
+    private val gridPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = hairlinePx
+        color = tickMuted.copy(alpha = 0.06f).toArgb()
+    }
+    private val microPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = hairlinePx
+        color = tickMuted.copy(alpha = 0.09f).toArgb()
+    }
+
+    init {
+        val step = MICRO_GRID_SPACING_DP * densityPx
+        val half = 1.25f * densityPx
+        val cols = (ceil(canvasSize.width / step).toInt() + 1).coerceAtLeast(0)
+        val rows = (ceil(canvasSize.height / step).toInt() + 1).coerceAtLeast(0)
+        val buffer = FloatArray(cols * rows * 8)
+        var cursor = 0
+        for (row in 0 until rows) {
+            val y = step * (row + 0.5f)
+            if (y < 0f || y > canvasSize.height) continue
+            for (col in 0 until cols) {
+                val x = step * (col + 0.5f)
+                if (x < 0f || x > canvasSize.width) continue
+                buffer[cursor++] = x - half
+                buffer[cursor++] = y
+                buffer[cursor++] = x + half
+                buffer[cursor++] = y
+                buffer[cursor++] = x
+                buffer[cursor++] = y - half
+                buffer[cursor++] = x
+                buffer[cursor++] = y + half
+            }
+        }
+        microLines = buffer.copyOf(cursor)
+        microLineCount = cursor / 4
     }
 
     /** Called from the draw lambda; reuses arrays and paints across frames. */
@@ -424,12 +542,22 @@ private class TickLineBatch(
         val height = scope.size.height
         var majorCount = 0
         var minorCount = 0
+        var gridVertCount = 0
+        var gridHorizCount = 0
 
         for (tick in raTicks) {
             val x = tick.worldX * scale + offset.x
             if (x < 0f || x > width) continue
             val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
             if (tick.major) {
+                if (gridVertCount < 64) {
+                    val base = gridVertCount * 4
+                    gridVerticals[base] = x
+                    gridVerticals[base + 1] = 0f
+                    gridVerticals[base + 2] = x
+                    gridVerticals[base + 3] = height
+                    gridVertCount++
+                }
                 if (majorCount < MAX_BATCHED_TICK_LINES) {
                     val base = majorCount * 4
                     majorLines[base] = x
@@ -452,6 +580,14 @@ private class TickLineBatch(
             if (y < 0f || y > height) continue
             val length = if (tick.major) majorTickLengthPx else minorTickLengthPx
             if (tick.major) {
+                if (gridHorizCount < 64) {
+                    val base = gridHorizCount * 4
+                    gridHorizontals[base] = 0f
+                    gridHorizontals[base + 1] = y
+                    gridHorizontals[base + 2] = width
+                    gridHorizontals[base + 3] = y
+                    gridHorizCount++
+                }
                 if (majorCount < MAX_BATCHED_TICK_LINES) {
                     val base = majorCount * 4
                     majorLines[base] = 0f
@@ -471,6 +607,9 @@ private class TickLineBatch(
         }
 
         val native = scope.drawContext.canvas.nativeCanvas
+        if (gridVertCount > 0) native.drawLines(gridVerticals, 0, gridVertCount * 4, gridPaint)
+        if (gridHorizCount > 0) native.drawLines(gridHorizontals, 0, gridHorizCount * 4, gridPaint)
+        if (microLineCount > 0) native.drawLines(microLines, 0, microLineCount * 4, microPaint)
         if (majorCount > 0) native.drawLines(majorLines, 0, majorCount * 4, majorPaint)
         if (minorCount > 0) native.drawLines(minorLines, 0, minorCount * 4, minorPaint)
     }

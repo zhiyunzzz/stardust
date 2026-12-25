@@ -33,6 +33,9 @@ data class StardustPalette(
     val dangerMuted: Color,
     val dangerText: Color,
     val dangerSurface: Color,
+    val link: Color = StarSpectrum.Uncategorized,
+    val starUncategorized: Color = StarSpectrum.Uncategorized,
+    val starMinerals: List<Color> = StarSpectrum.categoryColors,
 )
 
 /** Default Deep Space palette. */

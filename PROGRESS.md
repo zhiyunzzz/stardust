@@ -1,28 +1,29 @@
 # PROGRESS — 星记（Stardust）
 
-- **Current State**：`main`，HEAD `ba11ccf`（品牌切换已提交）；S1–S7 已封版。S8a 渲染引擎与热路径优化完成，人类已确认性能门限通过（以新版 `dumpsys gfxinfo` 的 `Janky frames` 为主口径）；plan-reviewer 终审 PASS，准备按显式文件列表提交 S8a（排除两图标 XML）。未进入 S8b，未改 Room schema / AGENTS.md / 依赖 / 四套主题预设。
-- **完成切片**：S8a 已落盘：`StarfieldMath`（L0/L1/L2 视差、取模、阻尼、tuning、暗化 RAMP）、`StarfieldResources`（256×256 预染 alpha 纹理 + `ImageShader` Repeated + `FilterQuality.None`；L1 9 桶平铺 `drawPoints`）、`StarfieldLayers`、`StarfieldSystemMode`；`StarMapCanvas`（L0→L1→刻度→连线→图元/标签，无 halo/呼吸/粒子）、`StarMapScene` 成熟度图元（圆点/空心测绘环/十字准星）、`StarRenderSnapshot`/`StarDimRefresh` 连续暗化与 6h 重算；专注与回放迁入新渲染器并统一夜视整页外观。品牌提交 `ba11ccf chore(brand): rename display name from 星屑 to 星记`（13 files, +28/-28；Stardust 代号/包名/数据未改，Web 端「星记」为合并字标）。
-- **热路径优化**：
-  - `StarMapCanvas.kt`：`remember` 缓存 79 个刻度及全部标签 `TextLayoutResult`，帧内只 `drawText(layoutResult, topLeft)`；`TickLineBatch` 预分配 + native `drawLines`；新增可选 `viewportState` 供动态星图延迟读取相机。
-  - `StarfieldResources.kt`：L0 预烘焙普通/夜视 alpha 蒙版并复用 Paint/Shader；L1 预平铺 `drawPoints`。
-  - `StardustSky.kt`：三色渐变 `remember` 烘焙为 1×256 纹理，不再每帧构建 `Brush.verticalGradient` 全屏 shader；零 alpha 径向星云跳过；夜视等色走纯色分支。
-  - `StarMapScreen.kt`：相机存为 `MutableState<StarMapViewport?>`，`derivedStateOf` 驱动 `viewportState` / `fitAllVisible`，拖动只触发画布无效化而不重组整屏；手势/适应/双击/详情均读最新状态。
-  - 诊断用 A/B 掩码与 FAB no-blur 临时改动均已还原，源码无诊断残留。
-- **验证（2026-12-24，最终源码）**：`gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:assembleRelease -Pksp.incremental=false --console=plain` → **BUILD SUCCESSFUL in 1m 9s**（exit 0，109 tasks，19 executed）。
-  - 单测：**42 suites / 279 tests / 0 failures / 0 errors / 0 skipped**。
-  - `lintDebug`：**0 errors / 6 warnings**（OldTargetApi、Gradle/AGP 更新提示、NewerVersionAvailable、MonochromeLauncherIcon ×2、`StarfieldResources.kt:235` UseKtx）。
-  - APK：debug 17,662,259 B；release unsigned 11,830,666 B；调试 keystore 重签 release 11,849,417 B（v2/v3）已装回备用机（`lastUpdateTime=2026-12-24 20:35:38`）。
-- **真机性能（vivo V2279A，`-s 10AD5N2B0Z000SS`，Android 13/API33，1080×2388，480dpi=360dp，60Hz）**：
-  - 方法学：`input swipe` 不带 `touchscreen` 或单向拖动会很快顶到 `clampOffset` 不再重绘，均无效；有效样本为 Fit All (936,2190) 后以 `input touchscreen swipe 540 1350 540 1750 600` 上下往返交替 60 秒。
-  - 优化前正式版（有效 60s）：2912 帧，janky 8.93%，p95 36ms（p50 28ms）；GPU p50 20 / p95 25ms。
-  - 候选 1（仅 `StardustSky`）：2997 帧，janky 3.17%，p95 22ms（p50 18ms）；GPU p50 10 / p95 11ms。
-  - **最终源码通过口径（新版 `dumpsys gfxinfo` / `Janky frames`）**：第 1 次 2852 帧，**janky 2.56%**、**p50 16 / p90 19 / p95 20 / p99 34ms**，GPU **p50 7 / p90 10 / p95 10 / p99 12ms**；第 2 次 2746 帧，**janky 1.46%**、**p50 16 / p90 18 / p95 19 / p99 23ms**，GPU p50 7 / p90 9 / p95 10 / p99 11ms。legacy 口径为 5.68% / 3.64%，不作为主口径。
-  - 稳态空闲 60 秒：**0 帧**。交互回归：往返拖动、Fit All 复位并隐藏按钮、双击复位、点选星点打开详情均通过；双指捏合仍 `MANUAL_PENDING`（adb 无法注入多点触控，不伪造数据）。
-- **Gate 2 真机补测（最终 release）**：
-  - S5 专注：准备页开启暗红夜视 → 开始锁机专注 → 计时 24:30→24:23→…→23:30 连续递减；激活态关闭夜视恢复普通白字、再开启恢复暗红且计时继续；提前结束确认 → 结算「专注已提前结束，计划 25 分钟，实际 2 分钟」→ 返回星图恢复普通主题，锁机解除。
-  - 夜视像素统计（1080×2388 整屏，应用内容区 y=84..2387 / 1080×2304，两张独立截图）：近中性白 `min(R,G,B)>=180` **0**；浅中性灰 `max-min<=24 且 max>=110` **0**；`G>R 或 B>R` **0**；`G>R 且 B>R` **0**；最大通道值 202，均值 RGB 约 (8.23,2.79,2.69)。顶部 y=0..83 的 84px 为系统黑色状态栏留白（像素 7,8,11），不计入应用内容。
-  - S6 星轨回放：自动从 0→100% 播放，0%→100% 星数按快照 1/3→3/3；拖动进度条到 53% 即暂停、时间戳与星数更新为 2/3，暂停等待保持 53% 不动；点播放继续；系统动画缩放置 0 后回放冻结在 8%（两次 dump 一致），底部提示「系统减动效或省电已开启：回放冻结，可用滑块手动拖动。」，冻结态拖滑块到 74% 快照仍可回看（2/3 颗）；恢复动画缩放为 1 后提示复原，点播放继续到 100% 并出现「重播」。
-- **Review**：上一轮 plan-reviewer 复审 BLOCKED（3 必改：非 S8a 图标 CRLF、tmp 清理、Gate 2 证据缺口）；现已清理 `tmp/`、补齐夜视像素与 S5/S6 回归，两图标 CRLF 按人类指示跳过并从 S8a 提交排除；**本轮终审 PASS（无新增硬阻断；捏合 MANUAL_PENDING 按人类指示保留）**。
-- **非阻断项（留 S8b）**：`StardustGlassAddButton.kt` 仍有硬编码白尘/高光/十字，S5 专注激活时按钮不可见故不阻断 S8a；S8b 启用 Night Vision 预设后星图首页会暴露，必须接入夜视色板。另 `StarMapCanvas.kt` 在组合期读 `viewportState?.value` 仍重组自身（不再重组整屏）；`tickScale` 作 key 在捏合时会重建刻度列表，捏合路径 `MANUAL_PENDING`。夜视弱字对比度残余 `#A84440`/`#834B47` 仅见 `Color.kt` token 定义，页面经 palette 消费，留 S8b 校准核销。
-- **清理与只读核销**：测试 3 星经 UI 创建并用于 S5/S6 回归；`pm clear com.stardust.app` 后临时装 debug 用 `run-as` 拉库核对 **stars=0 / categories=0 / focus_sessions=0**、`pragma integrity_check=ok`；已重装最终重签 release，首屏「星记 · 0 颗星」空态，`animator_duration_scale=1`、`airplane_mode_on=0`、`screen_off_timeout=30000` 均已恢复。`tmp/` 临时截图/日志/DB/APK/trace 已全部删除，`git status` 无任何临时文件；按明确文件列表暂存，不 `git add -A`，不提交两个图标 XML 的 CRLF 差异。S7 `71886ae` 与 PROGRESS 端到端记录存在；图标分支 `84f4825` 已并入 `80796ff`（仅 3 个图标资源），S8a 未混入图标逻辑。
-- **Next Exact Step**：按显式文件列表提交 `feat(starmap): add layered starfield parallax renderer (S8a)`（含 PROGRESS，排除两图标 XML；不 `git add -A`、不 push），汇报 commit/status/验收摘要后停等人类放行 S8b。
+- **Current State**：`main` @ `f2f587c`（图标居中；S8a 封版 `9f09e4a`、品牌改名 `ba11ccf` 已提交）。**S8b（主题运行时 + 光学暗房）八条驳回必改项已修复并完成全量验证，plan-reviewer 复审 PASS；现停 S8b Gate 2，等待人类验收，尚未提交。** 工作区为 S8b 完整未提交实现（17 个已跟踪改动 + 新增主题核心/主题资源/暗房 Web/测试/计划文档）；`tmp/` 已清空，无遗留后台任务。
+- **Completed Slices**：S1–S7；S8a 分层视差渲染器（性能门限已由人类确认）；`ba11ccf` 品牌改名；`f2f587c` 自适应图标指向居中资源。S8b 待验收内容：四预设运行时主题、ThemeSpec/资源校验、局域网 `/api/theme*`（GET/PUT/重置/SSE）、暗房工作台、重置与对比度守卫等 T1–T5。
+- **S8b 八项修复（均已复审确认）**：
+  1. 4.5:1 边界：`ThemeValidator` 用未舍入原始对比度过滤/判定，仅 DTO 三位小数；补 `#00827F/#000000` 临界拒绝测试。
+  2. `reset(expectedVersion)` 锁内校验版本，冲突 `409 VERSION_CONFLICT` 带最新 version/spec，不改盘不广播；`POST /api/theme/reset` 严格要求 JSON body 仅含非负整数 `expectedVersion`；设置页与 `darkroom.js` 同步并处理 409，旧测更新、补冲突/非法用例。
+  3. `AutoTune` 对可行明度区间交集求最近 L* 再 1024 级量化，支持两端不可行而中段可行的解；`hueDeltaDeg` 可空（DTO/JS 呈现一致），`deltaLightness` 取绝对值。
+  4. `theme-core.js` 与 `darkroom.js effectivePalette` 移除 `meta.origin === 'nightVision'` 豁免，仅以 `spec.appearance === 'nightVision'` 为真源。
+  5. `paletteFromThemeSpec` 夜视模式强制 `line.link = nightVision.accent.primary`，不再读存储的 `palette.line.link`。
+  6. `StarMapScene` 按 `sortOrder/createdAt/id` 排序后映射 `palette.starMinerals[index % size]`（空表回落 `starUncategorized`），不再解析 Room `colorHex`；连线常量对齐 0.24–0.72（dim 0.10/0.35），端点精确、线性插值。
+  7. 暗房 `state.editOpen` 保证一次编辑会话只打一次快照（Chromium 中 range 可能先 input 再 focus），`pointerdown` + 捕获 `focus` 打快照，range/number `change` 统一提交历史，undo/redo/reset/logout 复位；不复位会让一次拖动产生多个撤销步。
+  8. `darkroom.css` 全部可见交互控件命中区 ≥48px（顶栏/返回 48、按钮、summary、输入/滑块/色块、自绘 48 命中盒 18px checkbox；700px 下顶栏 96px）；反馈按钮允许换行。
+- **验证（2026-12-25，本次真实执行）**：
+  - `./gradlew.bat --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` → **BUILD SUCCESSFUL in 3m 5s**（exit 0）；单测 **47 suites / 326 tests / 0 failures / 0 errors**；`lintDebug` **0 errors / 6 warnings**（均既有：2×MonochromeLauncherIcon、UseKtx、3 项版本/目标提示）；assembleDebug 通过。
+  - `node --check`：`app.js`、`darkroom.js`、`theme-core.js` 全部通过；`git diff --check` 与未跟踪变更文件空白检查通过。
+  - 定向单测：ThemeValidatorTest、ThemeColorMathTest、ThemeStorageTest、LanThemeRoutesTest、StardustPaletteTest、StarMapSceneTest、StarfieldMathTest 均通过。
+- **暗房真实 Chromium 定向实测（headless Edge + 真实 assets + 临时 mock server，脚本已随 tmp 清理）**：
+  - 桌面 1414、平板 960、手机 390/360 四视口：全部可见交互目标命中区终值 **minW=48 / minH=48，failures=0**（先测出 `.dr-back` 48×47，改为显式 48×48 后复测通过）；截图目检版式未破坏。
+  - 真实鼠标拖 range `starfield.grain.opacity` 0.025→0.056：拖动/未松手 undo=false，松手 change 后 undo=true；undo 回 0.025 且 number peer 同步，redo 回 0.056。真实点击 number 输入 `starfield.grain.seed` 24317→12345：change 后 undo 回 24317，opacity 仍 0.056（未多退），redo 恢复；仅键盘 focus 的 number/range（ArrowRight）同样可撤销/重做。
+- **真机定向复测（vivo V2279A，`-s 10AD5N2B0Z000SS`，API 33 / 360dp）**：
+  - 新 debug 包经 `adb install -r` + vivo 同版本重装确认后安装成功（`lastUpdateTime=2026-12-25 11:05:47`；`installDebug` 因等待该弹窗超时，安装结果以包更新时间与重启实测为准），冷启动首屏正常（曜石、0 颗星）。
+  - 新建测试父星 + zz（存 `#DFC088`）与 yy（存 `#C0FFEE`）两个分类子星；Obsidian 下 yy 子星显示为矿物调色板蓝 `#8AB4C8` 而非 Room 原始亮青 `#C0FFEE`，证明星图读取 `palette.starMinerals`；zz 为 `#DFC088`、未分类父星银白。
+  - 切到暗红夜视：`theme.json` `revision=20, origin=nightVision, appearance=nightVision`，存储 `palette.line.link=#D8DCE4`、`nightVision.accent.primary=#B85E58`；星图两条父子连线为暗红光带（不是灰白），星体全红，红线项直观验证通过。
+  - **恢复空库**：测后 `pm clear com.stardust.app` 并重启，首屏「星记 · 0 颗星 / 轻点底栏落星」曜石空星图；测试数据已清除。
+  - **NOT_RUN**：真机浏览器内的暗房 Web UI（尺寸/拖动撤销）与真机 reset 409 未重跑；暗房以桌面+移动视口 Chromium 实测替代，reset 409 以 ThemeStorageTest/LanThemeRoutesTest 单测为准。
+- **Review**：只读 `plan-reviewer` 复审 **PASS**（8 项逐条确认已解决，无新增 Blocker；审查者本轮未复跑 Gradle/Chromium/真机，引用主 Agent 实测证据）。非阻断提醒：`darkroom.js` 若先有有效中间输入使 draft 变化、随后最终 hex 值非法，change 提前返回会保留 `editOpen=true`，下次编辑可能合并前一段未提交草稿的撤销步；不影响正常 range/number 与有效输入路径，留作后续打磨。
+- **Known Issues / Constraints**：严禁改 Room schema/事务/外键、`AGENTS.md`、构建依赖、已封版 S8a 核心视差管线（本轮均未改）；仅保留 Obsidian/Silver Gelatin/Amber Observatory/Night Vision，Night Vision 严格豁免自动调色；四套主题、暗房与单测全部通过。6 条 lint warnings 为既有项。S8b 全部改动未提交（遵守不自行提交/tag/push 约定）。
+- **Next Exact Step**：等待人类在 S8b Gate 2 验收；放行后按显式文件清单 `git add`（禁止 `git add -A`，排除 `app/build/` 等产物）提交，建议 commit：`feat(theme): add runtime theme system and optical darkroom (S8b)`（不自行打 tag/push）。

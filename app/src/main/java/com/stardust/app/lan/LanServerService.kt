@@ -181,11 +181,19 @@ class LanServerService : Service() {
         val contentType = when (assetName) {
             "index.html" -> ContentType.Text.Html.withParameter("charset", "utf-8")
             "style.css" -> ContentType.Text.CSS.withParameter("charset", "utf-8")
-            "app.js" -> ContentType.Application.JavaScript.withParameter("charset", "utf-8")
+            "darkroom.css" -> ContentType.Text.CSS.withParameter("charset", "utf-8")
+            "app.js", "darkroom.js", "theme-core.js" ->
+                ContentType.Application.JavaScript.withParameter("charset", "utf-8")
+            "theme-spec.schema.json" -> ContentType.Application.Json.withParameter("charset", "utf-8")
             else -> return null
         }
+        val assetPath = if (assetName == "theme-spec.schema.json") {
+            "theme/$assetName"
+        } else {
+            "web/$assetName"
+        }
         val bytes = runCatching {
-            applicationContext.assets.open("web/$assetName").use { it.readBytes() }
+            applicationContext.assets.open(assetPath).use { it.readBytes() }
         }.getOrNull() ?: return null
         return LanWebAsset(contentType = contentType, bytes = bytes)
     }

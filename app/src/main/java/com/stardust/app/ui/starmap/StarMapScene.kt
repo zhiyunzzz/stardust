@@ -17,9 +17,9 @@ import kotlin.math.max
 /** 30-day dimming multiplies the whole glyph by this factor (DESIGN_SYSTEM §6.4). */
 const val STAR_DIM_BRIGHTNESS: Float = 0.35f
 
-const val LINK_BASE_ALPHA: Float = 0.22f
+const val LINK_BASE_ALPHA: Float = 0.24f
 const val LINK_DIMMED_ALPHA: Float = 0.10f
-const val LINK_HIGHLIGHT_ALPHA: Float = 0.70f
+const val LINK_HIGHLIGHT_ALPHA: Float = 0.72f
 const val LINK_DIM_HIGHLIGHT_ALPHA: Float = 0.35f
 
 /**
@@ -32,7 +32,7 @@ fun StarStatus.glyphShape(geometry: com.stardust.app.core.theme.StarGeometryPara
     StarStatus.LANDED -> geometry.landed
 }
 
-/** Edge alpha: dimmed children use the 0.10 budget, normal links 0.22. */
+/** Edge alpha: dimmed children use the 0.10 budget, normal links 0.24. */
 fun linkAlphaFor(dimmed: Boolean): Float = if (dimmed) LINK_DIMMED_ALPHA else LINK_BASE_ALPHA
 
 /**
@@ -42,14 +42,18 @@ fun linkAlphaFor(dimmed: Boolean): Float = if (dimmed) LINK_DIMMED_ALPHA else LI
  * only take the brightness values 1 and floor, so this is identical there.
  */
 fun linkAlphaFor(brightness: Float, floor: Float = STAR_DIM_BRIGHTNESS): Float {
-    val fraction = dimFraction(brightness, floor)
-    return LINK_BASE_ALPHA + (LINK_DIMMED_ALPHA - LINK_BASE_ALPHA) * fraction
+    val low = floor.coerceIn(0f, 1f)
+    if (brightness >= 1f || low >= 1f) return LINK_BASE_ALPHA
+    if (brightness <= low) return LINK_DIMMED_ALPHA
+    return LINK_BASE_ALPHA + (LINK_DIMMED_ALPHA - LINK_BASE_ALPHA) * dimFraction(brightness, floor)
 }
 
-/** Highlight counterpart of [linkAlphaFor], using the 0.70 → 0.35 budget. */
+/** Highlight counterpart of [linkAlphaFor], using the 0.72 → 0.35 budget. */
 fun linkHighlightAlphaFor(brightness: Float, floor: Float = STAR_DIM_BRIGHTNESS): Float {
-    val fraction = dimFraction(brightness, floor)
-    return LINK_HIGHLIGHT_ALPHA + (LINK_DIM_HIGHLIGHT_ALPHA - LINK_HIGHLIGHT_ALPHA) * fraction
+    val low = floor.coerceIn(0f, 1f)
+    if (brightness >= 1f || low >= 1f) return LINK_HIGHLIGHT_ALPHA
+    if (brightness <= low) return LINK_DIM_HIGHLIGHT_ALPHA
+    return LINK_HIGHLIGHT_ALPHA + (LINK_DIM_HIGHLIGHT_ALPHA - LINK_HIGHLIGHT_ALPHA) * dimFraction(brightness, floor)
 }
 
 private fun dimFraction(brightness: Float, floor: Float): Float {
@@ -74,7 +78,7 @@ data class StarGlyph(
     val dimBrightness: Float,
 )
 
-/** A constellation link with a parent→child mineral-colour gradient. */
+/** A constellation link drawn in the active theme's link colour. */
 @Immutable
 data class StarMapEdge(
     val parentId: String,
@@ -127,10 +131,26 @@ fun parseCategoryColorHex(hex: String): Color? {
     )
 }
 
-/** Category id → parsed colour map; malformed rows are skipped, never crash. */
-fun categoryColorMap(categories: List<CategoryEntity>): Map<String, Color> = buildMap {
-    for (category in categories) {
-        parseCategoryColorHex(category.colorHex)?.let { put(category.id, it) }
+/**
+ * Category id → themed mineral colour. Categories follow the same canonical
+ * order as the DAO (sortOrder, createdAt, id) and consume
+ * [StardustPalette.starMinerals] in sequence, cycling for extra categories.
+ * The Room `colorHex` stays a category-picker swatch only; it never colours
+ * star-map glyphs, so every theme preset recolours the constellation.
+ */
+fun categoryColorMap(
+    categories: List<CategoryEntity>,
+    palette: StardustPalette,
+): Map<String, Color> {
+    val minerals = palette.starMinerals
+    if (minerals.isEmpty()) return emptyMap()
+    val ordered = categories.sortedWith(
+        compareBy<CategoryEntity>({ it.sortOrder }, { it.createdAt }, { it.id }),
+    )
+    return buildMap {
+        ordered.forEachIndexed { index, category ->
+            put(category.id, minerals[index % minerals.size])
+        }
     }
 }
 
@@ -144,7 +164,7 @@ fun starColorFor(
     categoryColors: Map<String, Color>,
     palette: StardustPalette,
 ): Color {
-    val base = categoryId?.let { categoryColors[it] } ?: StarSpectrum.Uncategorized
+    val base = categoryId?.let { categoryColors[it] } ?: palette.starUncategorized
     return if (palette.isNightVision) nightVisionStarColor(base) else base
 }
 
@@ -163,7 +183,7 @@ fun buildStarMapScene(
     params: StarfieldParams = StarfieldParams.Default,
 ): StarMapScene {
     val density = densityPx.coerceAtLeast(0.1f)
-    val colorMap = categoryColorMap(categories)
+    val colorMap = categoryColorMap(categories, palette)
     val glyphsById = HashMap<String, StarGlyph>(snapshot.nodes.size)
     val stars = snapshot.nodes.map { node ->
         val color = starColorFor(node.categoryId, colorMap, palette)
@@ -189,8 +209,8 @@ fun buildStarMapScene(
         val highlightAlpha = linkHighlightAlphaFor(child.dimBrightness, params.dormancy.floor)
         val normalBrush = Brush.linearGradient(
             colors = listOf(
-                parent.color.copy(alpha = alpha),
-                child.color.copy(alpha = alpha),
+                palette.link.copy(alpha = alpha),
+                palette.link.copy(alpha = alpha),
             ),
             start = parent.world,
             end = child.world,
@@ -206,8 +226,8 @@ fun buildStarMapScene(
             brush = normalBrush,
             highlightBrush = Brush.linearGradient(
                 colors = listOf(
-                    parent.color.copy(alpha = highlightAlpha),
-                    child.color.copy(alpha = highlightAlpha),
+                    palette.link.copy(alpha = highlightAlpha),
+                    palette.link.copy(alpha = highlightAlpha),
                 ),
                 start = parent.world,
                 end = child.world,

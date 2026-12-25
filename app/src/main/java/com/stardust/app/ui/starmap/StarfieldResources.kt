@@ -3,6 +3,7 @@ package com.stardust.app.ui.starmap
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Paint
@@ -23,6 +24,8 @@ import kotlin.math.roundToInt
 internal object StarfieldTextureCache {
     internal class Entry(
         val seed: Int,
+        val normalRgb: Int,
+        val nightRgb: Int,
         val normal: ImageBitmap,
         val night: ImageBitmap,
     )
@@ -30,21 +33,22 @@ internal object StarfieldTextureCache {
     @Volatile
     private var cached: Entry? = null
 
-    internal fun getOrCreate(seed: Int): Entry {
-        cached?.takeIf { it.seed == seed }?.let { return it }
+    internal fun getOrCreate(seed: Int, normalRgb: Int, nightRgb: Int): Entry {
+        cached?.takeIf { it.seed == seed && it.normalRgb == normalRgb && it.nightRgb == nightRgb }?.let { return it }
         return synchronized(this) {
-            cached?.takeIf { it.seed == seed } ?: build(seed).also { cached = it }
+            cached?.takeIf { it.seed == seed && it.normalRgb == normalRgb && it.nightRgb == nightRgb }
+                ?: build(seed, normalRgb, nightRgb).also { cached = it }
         }
     }
 
-    private fun build(seed: Int): Entry {
+    private fun build(seed: Int, normalRgb: Int, nightRgb: Int): Entry {
         val size = StarfieldMath.L0_TEXTURE_SIZE
         val alpha = StarfieldMath.grainAlphaMask(seed, size)
         // Bake both tints into the textures instead of running a per-pixel
         // ColorFilter over the full screen on every parallax frame.
-        val normal = createTinted(alpha, StarSpectrum.Uncategorized.toArgb() and 0x00FFFFFF, size)
-        val night = createTinted(alpha, NIGHT_L0_RGB, size)
-        return Entry(seed, normal, night)
+        val normal = createTinted(alpha, normalRgb and 0x00FFFFFF, size)
+        val night = createTinted(alpha, nightRgb and 0x00FFFFFF, size)
+        return Entry(seed, normalRgb, nightRgb, normal, night)
     }
 
     private fun createTinted(alpha: IntArray, rgb: Int, size: Int): ImageBitmap {
@@ -52,7 +56,6 @@ internal object StarfieldTextureCache {
         return Bitmap.createBitmap(argb, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
-    private const val NIGHT_L0_RGB = 0x8C3F3A
 }
 
 /**
@@ -66,8 +69,14 @@ internal class StarfieldResources(
     private val densityPx: Float,
     params: StarfieldParams,
     effectiveL1Density: Float,
+    normalColor: Color = StarSpectrum.Uncategorized,
+    nightColor: Color = Color(0xFF8C3F3A),
 ) {
-    private val texture = StarfieldTextureCache.getOrCreate(params.grainSeed)
+    private val texture = StarfieldTextureCache.getOrCreate(
+        seed = params.grainSeed,
+        normalRgb = normalColor.toArgb(),
+        nightRgb = nightColor.toArgb(),
+    )
     private val l0NormalPaint = createL0Paint(texture.normal)
     private val l0NightPaint = createL0Paint(texture.night)
 
@@ -121,7 +130,8 @@ internal class StarfieldResources(
             strokeCap = android.graphics.Paint.Cap.ROUND
         }
     }
-    private val normalL1Color = StarSpectrum.Uncategorized.toArgb()
+    private val normalL1Color = normalColor.toArgb()
+    private val nightL1Color = nightColor.copy(alpha = 1f).toArgb()
 
     /** L0: tiled shader, repeated both axes, nearest-neighbour sampling. */
     fun drawL0(
@@ -202,7 +212,7 @@ internal class StarfieldResources(
         val tileYStart = floor(-phaseY / screenPeriod).toInt()
         val tileYEnd = floor((canvasHeight - phaseY) / screenPeriod).toInt()
 
-        val color = if (nightVision) NIGHT_STAR_COLOR else normalL1Color
+        val color = if (nightVision) nightL1Color else normalL1Color
         for (bucket in 0 until 9) {
             if (l1Counts[bucket] == 0) continue
             val radiusDp = L1_RADIUS_DP[bucket / 3]

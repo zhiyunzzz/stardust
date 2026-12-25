@@ -162,6 +162,9 @@ fun StardustSettingsScreen(
                 if (section.title == "LAN 工作台与 PIN") {
                     LanWorkbenchSettingsBlock()
                 }
+                if (section.title == "星图与视觉") {
+                    ThemeSettingsBlock()
+                }
                 if (section.title == "显示与快捷方式") {
                     val context = LocalContext.current
                     var shortcutMessage by remember { mutableStateOf<String?>(null) }

@@ -1,0 +1,939 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://stardust.local/schemas/theme-spec-v1.json",
+  "title": "星记 ThemeSpec v1",
+  "description": "星屑主题的单一真相源：色彩语义、S8a 星空物理材质、星点图元、S5 夜视锁定覆写与创作护栏。draft 2020-12；x-step / x-presets 为注解。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "meta",
+    "appearance",
+    "palette",
+    "nightVision",
+    "starfield",
+    "starGeometry",
+    "guards"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "default": 1,
+      "description": "ThemeSpec 结构版本；S8 只接受 1。"
+    },
+    "meta": {
+      "$ref": "#/$defs/meta"
+    },
+    "appearance": {
+      "type": "string",
+      "enum": [
+        "standard",
+        "nightVision"
+      ],
+      "default": "standard",
+      "description": "standard 使用 palette 并受 AA/Chroma 约束；nightVision 使用锁定的 nightVision 块。"
+    },
+    "palette": {
+      "$ref": "#/$defs/palette"
+    },
+    "nightVision": {
+      "$ref": "#/$defs/nightVision"
+    },
+    "starfield": {
+      "$ref": "#/$defs/starfield"
+    },
+    "starGeometry": {
+      "$ref": "#/$defs/starGeometry"
+    },
+    "guards": {
+      "$ref": "#/$defs/guards"
+    }
+  },
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "hexAlpha": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{8}$"
+    },
+    "meta": {
+      "title": "主题元信息",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "origin"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]+$",
+          "default": "曜石",
+          "description": "展示名；只表示来源，不参与信任判定。"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "obsidian",
+            "silverGelatin",
+            "amberObservatory",
+            "nightVision",
+            "custom"
+          ],
+          "default": "obsidian"
+        }
+      }
+    },
+    "palette": {
+      "title": "标准色板（语义 Token）",
+      "description": "实色为 6 位；带透明叠层为 8 位 #RRGGBBAA。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "surface",
+        "line",
+        "text",
+        "accent",
+        "danger",
+        "stars"
+      ],
+      "properties": {
+        "background": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "canvas",
+            "top",
+            "mid",
+            "bottom"
+          ],
+          "properties": {
+            "canvas": {
+              "$ref": "#/$defs/hex",
+              "title": "画布底",
+              "default": "#07080B"
+            },
+            "top": {
+              "$ref": "#/$defs/hex",
+              "title": "背景上层",
+              "default": "#07080B"
+            },
+            "mid": {
+              "$ref": "#/$defs/hex",
+              "title": "背景中层",
+              "default": "#090A0E"
+            },
+            "bottom": {
+              "$ref": "#/$defs/hex",
+              "title": "背景下层",
+              "default": "#0B0D12"
+            }
+          }
+        },
+        "surface": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sheet",
+            "elevated",
+            "scrim"
+          ],
+          "properties": {
+            "sheet": {
+              "$ref": "#/$defs/hex",
+              "title": "面板/侧栏",
+              "default": "#101218"
+            },
+            "elevated": {
+              "$ref": "#/$defs/hex",
+              "title": "抬升表面/卡片",
+              "default": "#15171E"
+            },
+            "scrim": {
+              "$ref": "#/$defs/hexAlpha",
+              "title": "遮罩叠层",
+              "default": "#0506098F"
+            }
+          }
+        },
+        "line": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hairline",
+            "hairlineStrong",
+            "link"
+          ],
+          "properties": {
+            "hairline": {
+              "$ref": "#/$defs/hexAlpha",
+              "title": "物理 1px 细线",
+              "default": "#FFFFFF0D"
+            },
+            "hairlineStrong": {
+              "$ref": "#/$defs/hexAlpha",
+              "title": "强调细线",
+              "default": "#FFFFFF1A"
+            },
+            "link": {
+              "$ref": "#/$defs/hex",
+              "title": "星点连线基色",
+              "default": "#D8DCE4"
+            }
+          }
+        },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary",
+            "secondary",
+            "muted",
+            "tick"
+          ],
+          "properties": {
+            "primary": {
+              "$ref": "#/$defs/hex",
+              "title": "主文字",
+              "default": "#E8EAEE"
+            },
+            "secondary": {
+              "$ref": "#/$defs/hex",
+              "title": "次文字",
+              "default": "#8B92A0"
+            },
+            "muted": {
+              "$ref": "#/$defs/hex",
+              "title": "辅助文字（受检）",
+              "default": "#788296"
+            },
+            "tick": {
+              "$ref": "#/$defs/hex",
+              "title": "装饰刻度（仅提示）",
+              "default": "#4D5769"
+            }
+          }
+        },
+        "accent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary",
+            "onPrimary"
+          ],
+          "properties": {
+            "primary": {
+              "$ref": "#/$defs/hex",
+              "title": "强调色",
+              "default": "#E8EAEE"
+            },
+            "onPrimary": {
+              "$ref": "#/$defs/hex",
+              "title": "强调色上的文字",
+              "default": "#0B0D12"
+            }
+          }
+        },
+        "danger": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stroke",
+            "text",
+            "surface"
+          ],
+          "properties": {
+            "stroke": {
+              "type": "string",
+              "const": "#A84440",
+              "default": "#A84440",
+              "title": "危险描边（锁定砖红，不接受修改）"
+            },
+            "text": {
+              "$ref": "#/$defs/hex",
+              "title": "危险文字（受检）",
+              "default": "#CC625D"
+            },
+            "surface": {
+              "$ref": "#/$defs/hexAlpha",
+              "title": "危险叠层",
+              "default": "#A844401F"
+            }
+          }
+        },
+        "stars": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "uncategorized",
+            "minerals"
+          ],
+          "properties": {
+            "uncategorized": {
+              "type": "string",
+              "const": "#D8DCE4",
+              "default": "#D8DCE4",
+              "title": "未分类银白（锁定）"
+            },
+            "minerals": {
+              "title": "矿物色槽（Daily / Development / Writing / Video / Reference）",
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5,
+              "items": {
+                "$ref": "#/$defs/hex"
+              },
+              "default": [
+                "#DFC088",
+                "#8AB4C8",
+                "#A699C2",
+                "#C6888A",
+                "#8BAEA2"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "nightVision": {
+      "title": "暗红夜视锁定覆写（S5 与 Night Vision 预设共用）",
+      "description": "所有值均锁定；运行时整块生效，星色不由 palette.stars 直接取色，而按下表 starRamp 映射。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "surface",
+        "line",
+        "text",
+        "accent",
+        "danger",
+        "starRamp"
+      ],
+      "properties": {
+        "background": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "canvas",
+            "top",
+            "mid",
+            "bottom"
+          ],
+          "properties": {
+            "canvas": {
+              "type": "string",
+              "const": "#050101"
+            },
+            "top": {
+              "type": "string",
+              "const": "#050101"
+            },
+            "mid": {
+              "type": "string",
+              "const": "#050101"
+            },
+            "bottom": {
+              "type": "string",
+              "const": "#050101"
+            }
+          }
+        },
+        "surface": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sheet",
+            "elevated",
+            "scrim"
+          ],
+          "properties": {
+            "sheet": {
+              "type": "string",
+              "const": "#0F0404"
+            },
+            "elevated": {
+              "type": "string",
+              "const": "#180606"
+            },
+            "scrim": {
+              "type": "string",
+              "const": "#0401018F"
+            }
+          }
+        },
+        "line": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hairline",
+            "hairlineStrong"
+          ],
+          "properties": {
+            "hairline": {
+              "type": "string",
+              "const": "#2A0C0C40"
+            },
+            "hairlineStrong": {
+              "type": "string",
+              "const": "#2A0C0C73"
+            }
+          }
+        },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary",
+            "secondary",
+            "muted",
+            "tick"
+          ],
+          "properties": {
+            "primary": {
+              "type": "string",
+              "const": "#C77A74"
+            },
+            "secondary": {
+              "type": "string",
+              "const": "#9A5A55"
+            },
+            "muted": {
+              "type": "string",
+              "const": "#834B47"
+            },
+            "tick": {
+              "type": "string",
+              "const": "#4F2B2A"
+            }
+          }
+        },
+        "accent": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary",
+            "onPrimary"
+          ],
+          "properties": {
+            "primary": {
+              "type": "string",
+              "const": "#B85E58"
+            },
+            "onPrimary": {
+              "type": "string",
+              "const": "#120606"
+            }
+          }
+        },
+        "danger": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stroke",
+            "text",
+            "surface"
+          ],
+          "properties": {
+            "stroke": {
+              "type": "string",
+              "const": "#A84440"
+            },
+            "text": {
+              "type": "string",
+              "const": "#CC625D"
+            },
+            "surface": {
+              "type": "string",
+              "const": "#A844401F"
+            }
+          }
+        },
+        "starRamp": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "low",
+            "high",
+            "luminanceMin",
+            "luminanceMax"
+          ],
+          "properties": {
+            "low": {
+              "type": "string",
+              "const": "#8C3F3A"
+            },
+            "high": {
+              "type": "string",
+              "const": "#CB6F68"
+            },
+            "luminanceMin": {
+              "type": "number",
+              "const": 0.3
+            },
+            "luminanceMax": {
+              "type": "number",
+              "const": 0.72
+            }
+          }
+        }
+      }
+    },
+    "starfield": {
+      "title": "星空物理与材质参数（S8a 联动）",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grain",
+        "l1",
+        "parallax",
+        "zoomDamping",
+        "starSize",
+        "dormancy",
+        "orbit",
+        "link"
+      ],
+      "properties": {
+        "grain": {
+          "title": "L0 远景噪点 / 深空微尘",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "opacity",
+            "seed"
+          ],
+          "properties": {
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.08,
+              "default": 0.025,
+              "title": "grainOpacity",
+              "x-step": 0.001
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 24317,
+              "title": "噪点种子",
+              "x-step": 1
+            }
+          }
+        },
+        "l1": {
+          "title": "L1 中景暗星",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "density",
+            "uniformity",
+            "opacity",
+            "seed"
+          ],
+          "properties": {
+            "density": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.6,
+              "default": 0.22,
+              "title": "占据率密度",
+              "x-step": 0.01
+            },
+            "uniformity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "default": 0.65,
+              "title": "均匀度（1=贴近格心）",
+              "x-step": 0.01
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.6,
+              "default": 0.32,
+              "title": "暗星不透明度",
+              "x-step": 0.01
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 43197,
+              "title": "L1 种子",
+              "x-step": 1
+            }
+          }
+        },
+        "parallax": {
+          "title": "L0/L1 平移视差倍率（L2 恒为 1.0）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "l0",
+            "l1"
+          ],
+          "properties": {
+            "l0": {
+              "type": "number",
+              "minimum": 0.04,
+              "maximum": 0.12,
+              "default": 0.08,
+              "title": "L0 视差倍率",
+              "x-step": 0.01
+            },
+            "l1": {
+              "type": "number",
+              "minimum": 0.15,
+              "maximum": 0.35,
+              "default": 0.25,
+              "title": "L1 视差倍率",
+              "x-step": 0.01
+            }
+          }
+        },
+        "zoomDamping": {
+          "title": "L0/L1 缩放阻尼指数（L2 恒为 1.0）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "l0",
+            "l1"
+          ],
+          "properties": {
+            "l0": {
+              "type": "number",
+              "minimum": 0.04,
+              "maximum": 0.12,
+              "default": 0.08,
+              "title": "L0 缩放耦合",
+              "x-step": 0.01
+            },
+            "l1": {
+              "type": "number",
+              "minimum": 0.15,
+              "maximum": 0.35,
+              "default": 0.25,
+              "title": "L1 缩放耦合",
+              "x-step": 0.01
+            }
+          }
+        },
+        "starSize": {
+          "title": "L2 主星等大小缩放系数（基准 r = min(11.5, 3.0 + 2.85*ln(1+n)) dp）",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "baseDp",
+            "logCoefficient",
+            "maxDp"
+          ],
+          "properties": {
+            "baseDp": {
+              "type": "number",
+              "minimum": 2.2,
+              "maximum": 4.0,
+              "default": 3.0,
+              "title": "基础半径 dp",
+              "x-step": 0.1
+            },
+            "logCoefficient": {
+              "type": "number",
+              "minimum": 1.8,
+              "maximum": 4.0,
+              "default": 2.85,
+              "title": "对数系数",
+              "x-step": 0.05
+            },
+            "maxDp": {
+              "type": "number",
+              "minimum": 8.0,
+              "maximum": 14.0,
+              "default": 11.5,
+              "title": "最大半径 dp",
+              "x-step": 0.1
+            }
+          }
+        },
+        "dormancy": {
+          "title": "30 天未动暗化曲线",
+          "description": "THRESHOLD 为既有二值规则（RAW 叶节点、applyDimming 开启、严格超过 30 天后亮度 0.35），是默认且行为不变；RAMP 才启用 floor/exponent 连续衰减。两者都只对 RAW 叶节点生效。",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "windowDays",
+            "floor",
+            "exponent"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "THRESHOLD",
+                "RAMP"
+              ],
+              "default": "THRESHOLD",
+              "title": "暗化模式（THRESHOLD 保留旧行为 / RAMP 分段曲线）"
+            },
+            "windowDays": {
+              "type": "integer",
+              "const": 30,
+              "default": 30,
+              "title": "固定观察窗（天）"
+            },
+            "floor": {
+              "type": "number",
+              "minimum": 0.15,
+              "maximum": 0.8,
+              "default": 0.35,
+              "title": "RAMP 终点及 THRESHOLD 暗化亮度系数",
+              "x-step": 0.01
+            },
+            "exponent": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2.0,
+              "default": 1.0,
+              "title": "RAMP 曲线指数（THRESHOLD 模式忽略）",
+              "x-step": 0.05
+            }
+          }
+        },
+        "orbit": {
+          "title": "星轨 / 测绘环线型",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "widthDp",
+            "pattern"
+          ],
+          "properties": {
+            "widthDp": {
+              "type": "number",
+              "minimum": 0.4,
+              "maximum": 1.6,
+              "default": 0.7,
+              "title": "线宽 dp（换算物理 px 后钳制 >= 1 物理 px）",
+              "x-step": 0.05
+            },
+            "pattern": {
+              "type": "string",
+              "enum": [
+                "SOLID",
+                "DASHED",
+                "DASH_DOT"
+              ],
+              "default": "SOLID"
+            }
+          }
+        },
+        "link": {
+          "title": "星点连线线型",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "widthDp",
+            "pattern"
+          ],
+          "properties": {
+            "widthDp": {
+              "type": "number",
+              "minimum": 0.4,
+              "maximum": 2.0,
+              "default": 0.75,
+              "title": "线宽 dp（换算物理 px 后钳制 >= 1 物理 px）",
+              "x-step": 0.05
+            },
+            "pattern": {
+              "type": "string",
+              "enum": [
+                "SOLID",
+                "DASHED",
+                "DASH_DOT"
+              ],
+              "default": "SOLID"
+            }
+          }
+        }
+      }
+    },
+    "starGeometry": {
+      "title": "星点成熟度图元变体",
+      "description": "仅三种测绘图元；不存在四角星或对角尖刺选项。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "RAW",
+        "INCUBATING",
+        "LANDED"
+      ],
+      "properties": {
+        "RAW": {
+          "type": "string",
+          "enum": [
+            "DOT",
+            "RING",
+            "CROSSHAIR"
+          ],
+          "default": "DOT"
+        },
+        "INCUBATING": {
+          "type": "string",
+          "enum": [
+            "DOT",
+            "RING",
+            "CROSSHAIR"
+          ],
+          "default": "RING"
+        },
+        "LANDED": {
+          "type": "string",
+          "enum": [
+            "DOT",
+            "RING",
+            "CROSSHAIR"
+          ],
+          "default": "CROSSHAIR"
+        }
+      }
+    },
+    "guards": {
+      "title": "创作护栏",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "chromaGuard"
+      ],
+      "properties": {
+        "chromaGuard": {
+          "type": "boolean",
+          "default": true,
+          "title": "矿石色域锁（默认开启，可手动解锁）"
+        }
+      }
+    }
+  },
+  "x-presets": {
+    "obsidian": {
+      "label": "曜石 · 星记",
+      "summary": "中性暗场，日常记录。",
+      "order": 0,
+      "baseline": true,
+      "appearance": "standard"
+    },
+    "silverGelatin": {
+      "label": "银盐 · 星记",
+      "summary": "冷银反差，档案底片。",
+      "order": 1,
+      "baseline": false,
+      "appearance": "standard",
+      "paletteOverrides": {
+        "background": {
+          "canvas": "#07080B",
+          "top": "#07080B",
+          "mid": "#0A0C0F",
+          "bottom": "#0C0E13"
+        },
+        "surface": {
+          "sheet": "#11141B",
+          "elevated": "#161A22",
+          "scrim": "#06090C8F"
+        },
+        "line": {
+          "hairline": "#E6EDF214",
+          "hairlineStrong": "#E6EDF22E",
+          "link": "#8EA4C8"
+        },
+        "text": {
+          "primary": "#E6EDF2",
+          "secondary": "#A9B7C2",
+          "muted": "#8C9BA7",
+          "tick": "#5E6E7A"
+        },
+        "accent": {
+          "primary": "#DCE7EE",
+          "onPrimary": "#0A1116"
+        },
+        "danger": {
+          "stroke": "#A84440",
+          "text": "#D47870",
+          "surface": "#A844401F"
+        },
+        "stars": {
+          "uncategorized": "#D8DCE4",
+          "minerals": [
+            "#C9B58C",
+            "#8FAFBF",
+            "#A9A3BC",
+            "#C09A9C",
+            "#92AEA7"
+          ]
+        }
+      }
+    },
+    "amberObservatory": {
+      "label": "琥珀 · 星记",
+      "summary": "低照暖光，夜间阅读。",
+      "order": 2,
+      "baseline": false,
+      "appearance": "standard",
+      "paletteOverrides": {
+        "background": {
+          "canvas": "#090706",
+          "top": "#090706",
+          "mid": "#0C0908",
+          "bottom": "#0F0C0A"
+        },
+        "surface": {
+          "sheet": "#161210",
+          "elevated": "#1E1815",
+          "scrim": "#0704028F"
+        },
+        "line": {
+          "hairline": "#F0E7D914",
+          "hairlineStrong": "#F0E7D92E",
+          "link": "#C8A882"
+        },
+        "text": {
+          "primary": "#F0E7D9",
+          "secondary": "#C0B09A",
+          "muted": "#A8947A",
+          "tick": "#7A6851"
+        },
+        "accent": {
+          "primary": "#E8C48A",
+          "onPrimary": "#1A1208"
+        },
+        "danger": {
+          "stroke": "#A84440",
+          "text": "#D67B6E",
+          "surface": "#A844401F"
+        },
+        "stars": {
+          "uncategorized": "#D8DCE4",
+          "minerals": [
+            "#E3BC84",
+            "#A8B8B8",
+            "#BDA9C0",
+            "#D1998C",
+            "#9EAEA0"
+          ]
+        }
+      }
+    },
+    "nightVision": {
+      "label": "暗红夜视 · 星记",
+      "summary": "红光适配，专注接管；锁定色板豁免自动调色。",
+      "order": 3,
+      "baseline": false,
+      "appearance": "nightVision"
+    }
+  }
+}

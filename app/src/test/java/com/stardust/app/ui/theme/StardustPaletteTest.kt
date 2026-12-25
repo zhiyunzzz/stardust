@@ -1,5 +1,6 @@
 package com.stardust.app.ui.theme
 
+import com.stardust.app.core.theme.ThemeTestSupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -166,5 +167,37 @@ class StardustPaletteTest {
         )
         assertEquals(5, StarSpectrum.categoryColors.toSet().size)
         assertFalse(StarSpectrum.Uncategorized in StarSpectrum.categoryColors)
+    }
+
+    @Test
+    fun themeSpecNightVision_linkUsesLockedRedBandAccentNotThePaleStoredLink() {
+        val defaults = ThemeTestSupport.defaults()
+        val nightSpec = defaults.preset("nightVision")!!.spec
+        // The stored standard palette keeps its own link token; night vision
+        // must not let that pale value leak into the live palette.
+        assertEquals("#D8DCE4", nightSpec.string("palette.line.link"))
+
+        val night = paletteFromThemeSpec(nightSpec, nightVision = true)
+        assertTrue(night.isNightVision)
+        assertArgbHex(0xFFB85E58L, night.link)
+
+        val temporaryNight = paletteFromThemeSpec(defaults.preset("silverGelatin")!!.spec, nightVision = true)
+        assertArgbHex(0xFFB85E58L, temporaryNight.link)
+    }
+
+    @Test
+    fun themeSpecStandard_readsLinkAndMineralsFromThePresetPalette() {
+        val defaults = ThemeTestSupport.defaults()
+        val obsidian = paletteFromThemeSpec(defaults.baseline, nightVision = false)
+        assertFalse(obsidian.isNightVision)
+        assertArgbHex(0xFFD8DCE4L, obsidian.link)
+        assertArgbHex(0xFFD8DCE4L, obsidian.starUncategorized)
+        assertArgbHex(0xFFDFC088L, obsidian.starMinerals[0])
+        assertArgbHex(0xFF8AB4C8L, obsidian.starMinerals[1])
+
+        val silver = paletteFromThemeSpec(defaults.preset("silverGelatin")!!.spec, nightVision = false)
+        assertArgbHex(0xFF8EA4C8L, silver.link)
+        assertArgbHex(0xFFC9B58CL, silver.starMinerals[0])
+        assertArgbHex(0xFF8FAFBFL, silver.starMinerals[1])
     }
 }
