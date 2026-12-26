@@ -72,7 +72,7 @@ object StarMapViewportPolicy {
             if (!node.posX.isFinite() || !node.posY.isFinite()) continue
             val cx = node.posX * densityPx
             val cy = node.posY * densityPx
-            val radius = (node.coreRadiusDp + CONTENT_PADDING_DP) * densityPx
+            val radius = (node.effectiveRadiusDp + CONTENT_PADDING_DP) * densityPx
             left = min(left, cx - radius)
             top = min(top, cy - radius)
             right = maxOf(right, cx + radius)

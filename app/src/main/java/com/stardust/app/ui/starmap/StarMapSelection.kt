@@ -103,7 +103,7 @@ fun StarRenderSnapshot.hitTestStar(
         val dx = screenPoint.x - center.x
         val dy = screenPoint.y - center.y
         val distance = kotlin.math.sqrt(dx * dx + dy * dy)
-        val radius = maxOf(minHitRadiusDp, node.coreRadiusDp + 8f) * densityPx
+        val radius = maxOf(minHitRadiusDp, node.effectiveRadiusDp + 8f) * densityPx
         if (distance <= radius && distance < bestDistance) {
             bestDistance = distance
             bestId = node.id

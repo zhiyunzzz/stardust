@@ -16,6 +16,15 @@ data class StarRenderPoint(val x: Float, val y: Float)
 @Immutable
 data class StarRenderEdge(val parentId: String, val childId: String)
 
+/** Subtree bounding box in world dp, spanning the centres of a constellation's stars. */
+@Immutable
+data class StarRenderBounds(
+    val minX: Float,
+    val minY: Float,
+    val maxX: Float,
+    val maxY: Float,
+)
+
 /**
  * One star with every aggregate the Canvas layer needs, computed once per
  * snapshot (DESIGN_SYSTEM.md §6.1/§6.4, GATE1_PLAN.md §3 "StarRenderSnapshot").
@@ -48,6 +57,16 @@ data class StarRenderNode(
     val dimDueAtMillis: Long? = null,
     /** Effective glyph brightness for the current dormancy mode (1 = full). */
     val dimBrightness: Float = 1f,
+    /**
+     * S10i M1–M4 tier radius used by every visual consumer (glyph, viewport
+     * fit, hit target). [coreRadiusDp] stays as the continuous log curve.
+     */
+    val effectiveRadiusDp: Float = coreRadiusDp,
+    /**
+     * Non-null only for a named constellation anchor: bounds of the subtree's
+     * star centres. The label sits above the top-centre of this box.
+     */
+    val constellationBounds: StarRenderBounds? = null,
 ) {
     /** Star-size tier from DESIGN_SYSTEM.md §6.1: Lv.0 / Lv.1 / Lv.2 / Lv.3. */
     val sizeLevel: Int
@@ -211,6 +230,10 @@ data class StarRenderSnapshot(
             val subtreeSize = IntArray(count) { 1 }
             val sumX = DoubleArray(count) { layout.getValue(uniqueStars[it].id).x.toDouble() }
             val sumY = DoubleArray(count) { layout.getValue(uniqueStars[it].id).y.toDouble() }
+            val minX = DoubleArray(count) { layout.getValue(uniqueStars[it].id).x.toDouble() }
+            val maxX = DoubleArray(count) { layout.getValue(uniqueStars[it].id).x.toDouble() }
+            val minY = DoubleArray(count) { layout.getValue(uniqueStars[it].id).y.toDouble() }
+            val maxY = DoubleArray(count) { layout.getValue(uniqueStars[it].id).y.toDouble() }
             for (position in count - 1 downTo 0) {
                 val index = bfsOrder[position]
                 val parent = effectiveParent[index]
@@ -218,6 +241,10 @@ data class StarRenderSnapshot(
                     subtreeSize[parent] += subtreeSize[index]
                     sumX[parent] += sumX[index]
                     sumY[parent] += sumY[index]
+                    if (minX[index] < minX[parent]) minX[parent] = minX[index]
+                    if (maxX[index] > maxX[parent]) maxX[parent] = maxX[index]
+                    if (minY[index] < minY[parent]) minY[parent] = minY[index]
+                    if (maxY[index] > maxY[parent]) maxY[parent] = maxY[index]
                 }
             }
 
@@ -233,6 +260,16 @@ data class StarRenderSnapshot(
                     StarRenderPoint(
                         x = (sumX[index] / size).toFloat(),
                         y = (sumY[index] / size).toFloat(),
+                    )
+                } else {
+                    null
+                }
+                val bounds = if (namedAnchor) {
+                    StarRenderBounds(
+                        minX = minX[index].toFloat(),
+                        minY = minY[index].toFloat(),
+                        maxX = maxX[index].toFloat(),
+                        maxY = maxY[index].toFloat(),
                     )
                 } else {
                     null
@@ -275,6 +312,8 @@ data class StarRenderSnapshot(
                         isManualPos = star.isManualPos,
                         dimDueAtMillis = dimDue,
                         dimBrightness = dimBrightness,
+                        effectiveRadiusDp = StarfieldMath.starEffectiveRadiusDp(descendants, starSize),
+                        constellationBounds = bounds,
                     ),
                 )
             }
@@ -306,6 +345,14 @@ data class StarRenderSnapshot(
         /** `min(11.5, 3.0 + 2.85 * ln(1 + n))`, DESIGN_SYSTEM.md §6.1. */
         fun coreRadiusDpFor(descendantCount: Int): Float {
             return StarfieldMath.starRadiusDp(descendantCount)
+        }
+
+        /** S10i M1–M4 tier radius (2-decimal dp), applicable from [StarSizeParams]. */
+        fun effectiveRadiusDpFor(
+            descendantCount: Int,
+            starSize: StarSizeParams = StarSizeParams(),
+        ): Float {
+            return StarfieldMath.starEffectiveRadiusDp(descendantCount, starSize)
         }
 
         /**

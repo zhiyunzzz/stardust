@@ -317,11 +317,17 @@ class StarRenderSnapshotTest {
         assertEquals("织女", named.constellationName)
         assertEquals(3, named.descendantCount)
         assertEquals(StarRenderPoint(2f, 2f), named.constellationCentroid)
+        assertEquals(StarRenderBounds(0f, 0f, 4f, 4f), named.constellationBounds)
         assertNull("n=2 is Lv.1 and has no constellation anchor", snapshot.byId.getValue("tooSmall").constellationCentroid)
+        assertNull(snapshot.byId.getValue("tooSmall").constellationBounds)
         assertNull("blank names are not constellation anchors", snapshot.byId.getValue("blankName").constellationCentroid)
+        assertNull(snapshot.byId.getValue("blankName").constellationBounds)
         assertNull("descendants never inherit the anchor", snapshot.byId.getValue("a").constellationCentroid)
+        assertNull(snapshot.byId.getValue("a").constellationBounds)
         assertNull(snapshot.byId.getValue("s1").constellationCentroid)
+        assertNull(snapshot.byId.getValue("s1").constellationBounds)
         assertNull(snapshot.byId.getValue("b3").constellationCentroid)
+        assertNull(snapshot.byId.getValue("b3").constellationBounds)
     }
 
     @Test
@@ -437,6 +443,38 @@ class StarRenderSnapshotTest {
         assertEquals(3.0f, StarRenderSnapshot.coreRadiusDpFor(0), 0.0f)
         assertEquals(StarRenderSnapshot.MAX_CORE_RADIUS_DP, StarRenderSnapshot.coreRadiusDpFor(19), 0.0f)
         assertEquals(StarRenderSnapshot.MAX_CORE_RADIUS_DP, StarRenderSnapshot.coreRadiusDpFor(10_000), 0.0f)
+        assertEquals(6.95f, snap5.byId.getValue("five").effectiveRadiusDp, 0.0f)
+        assertEquals(8.55f, snap19.byId.getValue("root").effectiveRadiusDp, 0.0f)
+    }
+
+    @Test
+    fun effectiveRadiusDp_groupsEveryStarIntoOneOfFourM1ToM4Tiers() {
+        val expected = listOf(
+            0 to 3.00f, // M1
+            1 to 4.98f, // M2
+            2 to 4.98f,
+            3 to 6.95f, // M3
+            5 to 6.95f,
+            6 to 8.55f, // M4
+            100 to 8.55f,
+        )
+        for ((descendants, dp) in expected) {
+            assertEquals("n=$descendants", dp, StarRenderSnapshot.effectiveRadiusDpFor(descendants), 0.0001f)
+        }
+    }
+
+    @Test
+    fun constellationBounds_followOnlyTheAnchorsOwnSubtree() {
+        val entities = listOf(
+            star("named", constellationName = "远星", posX = 6.0, posY = 4.0),
+            star("a", parentId = "named", posX = 10.0, posY = -2.0),
+            star("b", parentId = "named", posX = -4.0, posY = 8.0),
+            star("c", parentId = "named", posX = 2.0, posY = 1.0),
+            star("outside", posX = 500.0, posY = 500.0),
+        )
+        val snapshot = StarRenderSnapshot.build(entities.map { it.copy(isManualPos = true) }, nowMillis = 1_000L)
+        assertEquals(StarRenderBounds(-4f, -2f, 10f, 8f), snapshot.byId.getValue("named").constellationBounds)
+        assertNull(snapshot.byId.getValue("outside").constellationBounds)
     }
 
     @Test
@@ -530,11 +568,18 @@ class StarRenderSnapshotTest {
         val root = snapshot.byId.getValue("root")
         assertEquals((4.0 + 2.0 * ln(6.0)).toFloat(), root.coreRadiusDp, 0.0001f)
         assertEquals(4f, snapshot.byId.getValue("c1").coreRadiusDp, 0.0001f)
+        assertEquals(6.77f, root.effectiveRadiusDp, 0.0001f)
+        assertEquals(4.00f, snapshot.byId.getValue("c1").effectiveRadiusDp, 0.0001f)
+        assertEquals(5.39f, StarRenderSnapshot.effectiveRadiusDpFor(1, custom), 0.0001f)
+        assertEquals(7.89f, StarRenderSnapshot.effectiveRadiusDpFor(6, custom), 0.0001f)
         val capped = StarRenderSnapshot.build(
             (0..100).map { star("n$it", parentId = if (it == 0) null else "n${it - 1}") },
             nowMillis = 1_000L,
             starSize = custom,
         )
         assertEquals(8f, capped.byId.getValue("n0").coreRadiusDp, 0f)
+        // coreRadiusDp keeps the raw capped growth (8f), while the effective
+        // M4 radius is sampled at the tier lower bound n=6 -> 4+2*ln(7)=7.89.
+        assertEquals(7.89f, capped.byId.getValue("n0").effectiveRadiusDp, 0f)
     }
 }

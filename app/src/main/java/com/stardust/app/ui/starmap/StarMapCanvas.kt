@@ -40,6 +40,7 @@ import com.stardust.app.ui.theme.paletteFromThemeSpec
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /**
  * S8a single star-map renderer used by the star map, focus stage and timelapse.
@@ -126,6 +127,10 @@ internal fun StarMapCanvas(
     val labelLayouts = remember(scene.labels, labelStyle, textMeasurer, densityPx) {
         buildLabelLayouts(textMeasurer, labelStyle, scene.labels)
     }
+    // One slot per constellation label plus the selected star's short title.
+    val labelScratch = remember(scene.labels.size) {
+        LabelAabbScratch(scene.labels.size + 1)
+    }
 
     val viewportRect = remember(canvasSize) {
         Rect(0f, 0f, canvasSize.width.toFloat(), canvasSize.height.toFloat())
@@ -211,10 +216,8 @@ internal fun StarMapCanvas(
     }
 
     val hairlinePx = with(density) { 1f.toDp().toPx() }
-    val majorTickLengthPx = with(density) { 9.dp.toPx() }
-    val minorTickLengthPx = with(density) { 5.dp.toPx() }
-    val labelGapPx = with(density) { 4.dp.toPx() }
     val labelLiftPx = with(density) { 14.dp.toPx() }
+    val labelAvoidGapPx = with(density) { LABEL_AVOID_GAP_DP.dp.toPx() }
     val selectedGlyph = remember(scene, selectedStarId) {
         selectedStarId?.let { id -> scene.stars.firstOrNull { it.node.id == id } }
     }
@@ -243,6 +246,19 @@ internal fun StarMapCanvas(
             nominalWidthPx = max(resolvedParams.linkWidthDp * densityPx, 0.25f),
         )
     }
+    val secondaryLinkLineStyle = remember(
+        resolvedParams.linkPattern,
+        resolvedParams.linkWidthDp,
+        densityPx,
+    ) {
+        CachedLineStyles(
+            pattern = resolvedParams.linkPattern,
+            nominalWidthPx = max(
+                resolvedParams.linkWidthDp * LINK_SECONDARY_WIDTH_FACTOR * densityPx,
+                0.25f,
+            ),
+        )
+    }
     val orbitLineStyle = remember(resolvedParams.orbitPattern, resolvedParams.orbitWidthDp, densityPx) {
         CachedLineStyles(
             pattern = resolvedParams.orbitPattern,
@@ -261,9 +277,7 @@ internal fun StarMapCanvas(
             raTicks = raTicks,
             decTicks = decTicks,
             viewport = camera,
-            majorTickLengthPx = majorTickLengthPx,
-            minorTickLengthPx = minorTickLengthPx,
-            labelGapPx = labelGapPx,
+            densityPx = densityPx,
             tickLayouts = tickLayouts,
             tickLines = tickLines,
         )
@@ -273,7 +287,8 @@ internal fun StarMapCanvas(
             scale(scaleX = camera.scale, scaleY = camera.scale, pivot = Offset.Zero)
         }) {
             val scale = camera.scale.coerceAtLeast(0.01f)
-            val linkStroke = linkLineStyle.strokeFor(scale)
+            val primaryLinkStroke = linkLineStyle.strokeFor(scale)
+            val secondaryLinkStroke = secondaryLinkLineStyle.strokeFor(scale)
             val orbitStroke = orbitLineStyle.strokeFor(scale)
             val selectionActive = selectedBranchIds.isNotEmpty()
             val preview = dragWorld?.takeIf { draggingId != null }
@@ -293,39 +308,79 @@ internal fun StarMapCanvas(
                 1f
             }
             for (edge in scene.edges) {
-                val dragEdge = preview != null && (edge.parentId == draggingId || edge.childId == draggingId)
-                val fromWorld = if (dragEdge && edge.parentId == draggingId) preview else edge.from
-                val toWorld = if (dragEdge && edge.childId == draggingId) preview else edge.to
-                val edgeSelected = !selectionActive ||
-                    (edge.parentId in selectedBranchIds && edge.childId in selectedBranchIds)
-                val emphasis = if (selectionActive && !edgeSelected) 0.30f else 1f
-                // Pre-bucketed cached stroke: screen thickness is always
-                // >= max(widthDp * density * s, 1 physical px).
-                val worldWidth = linkStroke.width
-                if (dragEdge) {
-                    drawLine(
-                        color = edge.parentColor,
-                        start = fromWorld,
-                        end = toWorld,
-                        strokeWidth = worldWidth,
-                        cap = StrokeCap.Round,
-                        pathEffect = linkStroke.pathEffect,
-                        alpha = (edge.baseAlpha * emphasis).coerceIn(0f, 1f),
-                    )
-                } else {
-                    val brush = when {
-                        selectionActive && edgeSelected -> edge.highlightBrush
-                        else -> edge.brush
+                val dragPreview = preview
+                val dragEdge = dragPreview != null &&
+                    (edge.parentId == draggingId || edge.childId == draggingId)
+                val fromWorld: Offset
+                val toWorld: Offset
+                var endpointsValid = true
+                if (dragPreview != null &&
+                    (edge.parentId == draggingId || edge.childId == draggingId)
+                ) {
+                    // Live drag: re-trim from the raw centres so the moving glyph
+                    // never carries its old overhang. Primitive math only.
+                    val rawFrom = if (edge.parentId == draggingId) dragPreview else edge.fromCenter
+                    val rawTo = if (edge.childId == draggingId) dragPreview else edge.toCenter
+                    val dx = rawTo.x - rawFrom.x
+                    val dy = rawTo.y - rawFrom.y
+                    val distSq = dx * dx + dy * dy
+                    val minLength = edge.fromInsetPx + edge.toInsetPx
+                    if (distSq > minLength * minLength) {
+                        val invDistance = 1f / sqrt(distSq)
+                        fromWorld = Offset(
+                            rawFrom.x + dx * invDistance * edge.fromInsetPx,
+                            rawFrom.y + dy * invDistance * edge.fromInsetPx,
+                        )
+                        toWorld = Offset(
+                            rawTo.x - dx * invDistance * edge.toInsetPx,
+                            rawTo.y - dy * invDistance * edge.toInsetPx,
+                        )
+                    } else {
+                        endpointsValid = false
+                        fromWorld = edge.from
+                        toWorld = edge.to
                     }
-                    drawLine(
-                        brush = brush,
-                        start = fromWorld,
-                        end = toWorld,
-                        strokeWidth = worldWidth,
-                        cap = StrokeCap.Round,
-                        pathEffect = linkStroke.pathEffect,
-                        alpha = emphasis,
-                    )
+                } else {
+                    fromWorld = edge.from
+                    toWorld = edge.to
+                }
+                if (endpointsValid) {
+                    val edgeStroke = if (edge.tier == StarMapEdgeTier.PRIMARY) {
+                        primaryLinkStroke
+                    } else {
+                        secondaryLinkStroke
+                    }
+                    val edgeSelected = !selectionActive ||
+                        (edge.parentId in selectedBranchIds && edge.childId in selectedBranchIds)
+                    val emphasis = if (selectionActive && !edgeSelected) 0.30f else 1f
+                    // Pre-bucketed cached stroke: screen thickness is always
+                    // >= max(widthDp * density * s, 1 physical px).
+                    val worldWidth = edgeStroke.width
+                    if (dragEdge) {
+                        drawLine(
+                            color = edge.parentColor,
+                            start = fromWorld,
+                            end = toWorld,
+                            strokeWidth = worldWidth,
+                            cap = StrokeCap.Round,
+                            pathEffect = edgeStroke.pathEffect,
+                            alpha = (edge.baseAlpha * emphasis).coerceIn(0f, 1f),
+                        )
+                    } else {
+                        val brush = when {
+                            selectionActive && edgeSelected -> edge.highlightBrush
+                            else -> edge.brush
+                        }
+                        drawLine(
+                            brush = brush,
+                            start = fromWorld,
+                            end = toWorld,
+                            strokeWidth = worldWidth,
+                            cap = StrokeCap.Round,
+                            pathEffect = edgeStroke.pathEffect,
+                            alpha = emphasis,
+                        )
+                    }
                 }
             }
             for (glyph in scene.stars) {
@@ -362,14 +417,40 @@ internal fun StarMapCanvas(
             }
         }
 
+        // Selected short title claims its slot first; constellation labels shift
+        // upward (at most three times) or hide for this frame when they collide.
+        labelScratch.clear()
+        val selected = selectedGlyph
+        val layout = selectedLabelLayout
+        var selectedLeft = 0f
+        var selectedTop = 0f
+        if (selected != null && layout != null) {
+            val scale = camera.scale.coerceAtLeast(0.01f)
+            val anchorX = selected.world.x * scale + camera.offset.x
+            val anchorY = selected.world.y * scale + camera.offset.y
+            val ringPx = selected.radiusPx * scale + 10f * densityPx
+            val endX = anchorX + ringPx + 16f * densityPx
+            val endY = anchorY - 10f * densityPx
+            selectedLeft = (endX + 4f * densityPx)
+                .coerceAtMost(size.width - layout.size.width - 4f)
+                .coerceAtLeast(4f)
+            selectedTop = (endY - layout.size.height / 2f)
+                .coerceIn(4f, (size.height - layout.size.height - 4f).coerceAtLeast(4f))
+            labelScratch.add(
+                selectedLeft,
+                selectedTop,
+                selectedLeft + layout.size.width,
+                selectedTop + layout.size.height,
+            )
+        }
         drawConstellationLabels(
             labels = scene.labels,
             viewport = camera,
             labelLiftPx = labelLiftPx,
             labelLayouts = labelLayouts,
+            occupied = labelScratch,
+            avoidGapPx = labelAvoidGapPx,
         )
-        val selected = selectedGlyph
-        val layout = selectedLabelLayout
         if (selected != null && layout != null) {
             val scale = camera.scale.coerceAtLeast(0.01f)
             val anchorX = selected.world.x * scale + camera.offset.x
@@ -384,12 +465,7 @@ internal fun StarMapCanvas(
                 strokeWidth = hairlinePx,
                 cap = StrokeCap.Round,
             )
-            val left = (end.x + 4f * densityPx)
-                .coerceAtMost(size.width - layout.size.width - 4f)
-                .coerceAtLeast(4f)
-            val top = (end.y - layout.size.height / 2f)
-                .coerceIn(4f, (size.height - layout.size.height - 4f).coerceAtLeast(4f))
-            drawText(textLayoutResult = layout, topLeft = Offset(left, top))
+            drawText(textLayoutResult = layout, topLeft = Offset(selectedLeft, selectedTop))
         }
     }
 }
@@ -637,14 +713,20 @@ private fun DrawScope.drawTickRulers(
     raTicks: List<RaTick>,
     decTicks: List<DecTick>,
     viewport: StarMapViewport,
-    majorTickLengthPx: Float,
-    minorTickLengthPx: Float,
-    labelGapPx: Float,
+    densityPx: Float,
     tickLayouts: Map<String, TextLayoutResult>,
     tickLines: TickLineBatch,
 ) {
     val scale = viewport.scale
     if (scale <= 0f) return
+    // One dp→px conversion per ruler dimension; ticks, RA top inset and Dec
+    // left inset all derive from the same StarMapTicks band constants.
+    val majorTickLengthPx = StarMapTicks.RULER_MAJOR_TICK_DP * densityPx
+    val minorTickLengthPx = StarMapTicks.RULER_MINOR_TICK_DP * densityPx
+    val labelGapPx = StarMapTicks.RULER_LABEL_GAP_DP * densityPx
+    val raLabelTopPx = StarMapTicks.RULER_RA_LABEL_TOP_DP * densityPx
+    val decLabelLeftPx = StarMapTicks.RULER_DEC_LABEL_LEFT_DP * densityPx
+    val cornerClearancePx = StarMapTicks.RULER_CORNER_CLEARANCE_DP * densityPx
     tickLines.draw(
         scope = this,
         raTicks = raTicks,
@@ -654,23 +736,58 @@ private fun DrawScope.drawTickRulers(
         minorTickLengthPx = minorTickLengthPx,
     )
     val offset = viewport.offset
+    // The "+90°" corner label is laid out first. An RA label whose box would
+    // enter its clearance ring is dropped for this frame; 00h stays visible
+    // whenever the labels are far enough apart.
+    val cornerDecLabel = StarMapTicks.DEC_MAX_LABEL
+    val cornerLayout = tickLayouts[cornerDecLabel]
+    var hasCornerLabel = false
+    var cornerLeft = 0f
+    var cornerTop = 0f
+    var cornerRight = 0f
+    var cornerBottom = 0f
+    if (cornerLayout != null) {
+        for (tick in decTicks) {
+            if (tick.label != cornerDecLabel) continue
+            val y = tick.worldY * scale + offset.y
+            if (y < 0f || y > size.height) break
+            val top = y - cornerLayout.size.height / 2f
+            if (top >= 0f && top + cornerLayout.size.height <= size.height) {
+                cornerLeft = decLabelLeftPx
+                cornerTop = top
+                cornerRight = decLabelLeftPx + cornerLayout.size.width
+                cornerBottom = top + cornerLayout.size.height
+                hasCornerLabel = true
+            }
+            break
+        }
+    }
     for (tick in raTicks) {
         val x = tick.worldX * scale + offset.x
         if (x < 0f || x > size.width) continue
         val label = tick.label ?: continue
         val layout = tickLayouts[label] ?: continue
         val left = x + labelGapPx
-        val top = majorTickLengthPx + labelGapPx
-        if (left >= 0f && left + layout.size.width <= size.width - labelGapPx) {
-            drawText(textLayoutResult = layout, topLeft = Offset(left, top))
+        val top = raLabelTopPx
+        val right = left + layout.size.width
+        val bottom = top + layout.size.height
+        if (left < 0f || right > size.width - labelGapPx) continue
+        if (hasCornerLabel && StarMapTicks.labelsOverlap(
+                left, top, right, bottom,
+                cornerLeft, cornerTop, cornerRight, cornerBottom,
+                cornerClearancePx,
+            )
+        ) {
+            continue
         }
+        drawText(textLayoutResult = layout, topLeft = Offset(left, top))
     }
     for (tick in decTicks) {
         val y = tick.worldY * scale + offset.y
         if (y < 0f || y > size.height) continue
         val label = tick.label ?: continue
         val layout = tickLayouts[label] ?: continue
-        val left = majorTickLengthPx + labelGapPx
+        val left = decLabelLeftPx
         val top = y - layout.size.height / 2f
         if (top >= 0f && top + layout.size.height <= size.height) {
             drawText(textLayoutResult = layout, topLeft = Offset(left, top))
@@ -707,8 +824,8 @@ private fun DrawScope.drawStarGlyph(
             )
         }
         StarGlyphShape.CROSSHAIR -> {
-            val arm = r * 1.35f
-            val gap = r * 0.35f
+            val arm = r * STAR_CROSSHAIR_ARM_FACTOR
+            val gap = r * STAR_CROSSHAIR_GAP_FACTOR
             drawLine(
                 color = glyph.color,
                 start = Offset(world.x - arm, world.y),
@@ -750,6 +867,8 @@ private fun DrawScope.drawConstellationLabels(
     viewport: StarMapViewport,
     labelLiftPx: Float,
     labelLayouts: Map<String, TextLayoutResult>,
+    occupied: LabelAabbScratch,
+    avoidGapPx: Float,
 ) {
     if (labels.isEmpty()) return
     val scale = viewport.scale
@@ -759,9 +878,16 @@ private fun DrawScope.drawConstellationLabels(
         val centerX = label.world.x * scale + offset.x
         val centerY = label.world.y * scale + offset.y
         val left = centerX - layout.size.width / 2f
-        val top = centerY - labelLiftPx - layout.size.height
-        if (left + layout.size.width < 0f || left > size.width) continue
-        if (top + layout.size.height < 0f || top > size.height) continue
+        val top = occupied.placeLabel(
+            left = left,
+            preferredBottom = centerY - labelLiftPx,
+            width = layout.size.width.toFloat(),
+            height = layout.size.height.toFloat(),
+            gap = avoidGapPx,
+            viewportWidth = size.width,
+            viewportHeight = size.height,
+        )
+        if (top.isNaN()) continue
         drawText(textLayoutResult = layout, topLeft = Offset(left, top))
     }
 }

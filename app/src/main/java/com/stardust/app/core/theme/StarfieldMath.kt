@@ -164,6 +164,27 @@ object StarfieldMath {
     }
 
     /**
+     * S10i M1–M4 glyph radius in dp. The continuous [starRadiusDp] curve is
+     * evaluated only at each size tier's lower bound (descendants 0 / 1 / 3 / 6)
+     * and rounded to two decimals, so every star in one tier shares one radius:
+     * M1 3.00dp, M2 4.98dp, M3 6.95dp, M4 8.55dp with the default parameters.
+     * ThemeSpec's base/coefficient/max still drive the result.
+     */
+    fun starEffectiveRadiusDp(
+        totalDescendants: Int,
+        params: StarSizeParams = StarSizeParams(),
+    ): Float {
+        val tierBase = when {
+            totalDescendants <= 0 -> 0
+            totalDescendants <= 2 -> 1
+            totalDescendants <= 5 -> 3
+            else -> 6
+        }
+        val raw = starRadiusDp(tierBase, params)
+        return (raw * 100f).roundToInt() / 100f
+    }
+
+    /**
      * Existing S5–S7 threshold behavior is the default. `RAMP` is opt-in and
      * never turns a non-RAW, non-leaf or `applyDimming == false` star dim.
      */

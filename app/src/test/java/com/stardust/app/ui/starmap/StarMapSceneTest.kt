@@ -22,6 +22,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.sqrt
 
 /** Pure JVM coverage for colour resolution and the S8a flat-glyph scene. */
 class StarMapSceneTest {
@@ -137,24 +138,171 @@ class StarMapSceneTest {
         // near-white core or halo.
         assertColorEquals(blue, root.color)
         assertColorEquals(StarSpectrum.Uncategorized, byId.getValue("a").color)
-        assertEquals(root.node.coreRadiusDp * 2f, root.radiusPx, 0.001f)
+        // S10i: the painted radius snaps to the M1..M4 tier while the continuous
+        // coreRadiusDp remains available for the selected-ring draw pass.
+        assertEquals(root.node.effectiveRadiusDp * 2f, root.radiusPx, 0.001f)
+        assertEquals(6.95f * 2f, root.radiusPx, 0.001f)
+        assertEquals(3.00f * 2f, byId.getValue("a").radiusPx, 0.001f)
         assertEquals(1f, root.dimBrightness, 0f)
         assertEquals(StarGlyphShape.DOT, root.shape)
         assertTrue(scene.stars.all { it.radiusPx >= 1f })
 
+        // Each edge is clipped against both glyph extents (radius + 3dp gap);
+        // its world-space endpoints no longer sit on the star centres.
+        val edges = scene.edges.associateBy { it.parentId to it.childId }
         assertEquals(
             setOf(
-                Offset(20f, 40f) to Offset(80f, 40f),
-                Offset(20f, 40f) to Offset(20f, 120f),
-                Offset(20f, 40f) to Offset(80f, 120f),
+                "r" to "a",
+                "r" to "b",
+                "r" to "c",
             ),
-            scene.edges.map { it.from to it.to }.toSet(),
+            edges.keys,
         )
         assertEquals(StarfieldParams.Default.linkWidthDp * 2f, scene.edges.first().widthPx, 0.001f)
+        val ra = edges.getValue("r" to "a")
+        assertEquals(StarMapEdgeTier.PRIMARY, ra.tier)
+        assertEquals(Offset(39.9f, 40f), ra.from)
+        assertEquals(Offset(68f, 40f), ra.to)
+        assertEquals(Offset(20f, 40f), ra.fromCenter)
+        assertEquals(Offset(80f, 40f), ra.toCenter)
+        assertEquals(19.9f, ra.fromInsetPx, 0.001f)
+        assertEquals(12f, ra.toInsetPx, 0.001f)
+        val rc = edges.getValue("r" to "c")
+        assertEquals(Offset(31.94f, 55.92f), rc.from)
+        assertEquals(Offset(72.8f, 110.4f), rc.to)
+        assertEquals(Offset(20f, 59.9f), edges.getValue("r" to "b").from)
+        assertEquals(Offset(20f, 108f), edges.getValue("r" to "b").to)
 
         val label = scene.labels.single()
         assertEquals("织女座", label.text)
-        assertEquals(Offset(50f, 80f), label.world)
+        // S10i: the label hangs above the top of the cluster's 2D AABB.
+        assertEquals(Offset(50f, 40f), label.world)
+    }
+
+    @Test
+    fun edges_useTwoTiers_widthAndAlphaFactors_andClipOnEveryDepth() {
+        val density = 1f
+        val stars = listOf(
+            star("r", 0f, 0f, constellation = "链"),
+            star("a", 30f, 0f, parent = "r"),
+            star("b", 60f, 0f, parent = "a"),
+            star("c", 90f, 0f, parent = "b"),
+        )
+        val snapshot = StarRenderSnapshot.build(stars, now)
+        assertEquals(3, snapshot.byId.getValue("r").descendantCount)
+        val scene = buildStarMapScene(snapshot, categories, DeepSpacePalette, densityPx = density)
+        val edges = scene.edges.associateBy { it.parentId to it.childId }
+        assertEquals(setOf("r" to "a", "a" to "b", "b" to "c"), edges.keys)
+
+        // Root n=3 -> 6.95dp (+3dp gap) ; a,b n=2 -> 4.98dp ; c n=0 -> 3.00dp.
+        val midInset = 4.98f + 3f
+        val leafInset = 3.00f + 3f
+        val primaryWidth = StarfieldParams.Default.linkWidthDp * density
+        val secondaryWidth = primaryWidth * LINK_SECONDARY_WIDTH_FACTOR
+        assertEquals(0.72f, LINK_SECONDARY_WIDTH_FACTOR, 0f)
+        assertEquals(0.66f, LINK_SECONDARY_ALPHA_FACTOR, 0f)
+        assertEquals(1f, linkTierWidthFactor(StarMapEdgeTier.PRIMARY), 0f)
+        assertEquals(0.72f, linkTierWidthFactor(StarMapEdgeTier.SECONDARY), 0f)
+        assertEquals(1f, linkTierAlphaFactor(StarMapEdgeTier.PRIMARY), 0f)
+        assertEquals(0.66f, linkTierAlphaFactor(StarMapEdgeTier.SECONDARY), 0f)
+
+        // Direct root children are the primary skeleton; grandchildren and
+        // deeper direct parent links are the quieter secondary mesh.
+        val ra = edges.getValue("r" to "a")
+        assertEquals(StarMapEdgeTier.PRIMARY, ra.tier)
+        assertEquals(primaryWidth, ra.widthPx, 1e-5f)
+        assertEquals(0.24f, ra.baseAlpha, 1e-5f)
+        assertEquals(0.72f, ra.highlightAlpha, 1e-5f)
+        assertEquals(9.95f, ra.from.x, 1e-4f)
+        assertEquals(30f - midInset, ra.to.x, 1e-4f)
+
+        // Edges deeper than the root layer are the quieter secondary mesh.
+        val ab = edges.getValue("a" to "b")
+        val bc = edges.getValue("b" to "c")
+        for (edge in listOf(ab, bc)) {
+            assertEquals(StarMapEdgeTier.SECONDARY, edge.tier)
+            assertEquals(secondaryWidth, edge.widthPx, 1e-5f)
+            assertEquals(0.24f * 0.66f, edge.baseAlpha, 1e-5f)
+            assertEquals(0.72f * 0.66f, edge.highlightAlpha, 1e-5f)
+        }
+        assertEquals(30f + midInset, ab.from.x, 1e-4f)
+        assertEquals(60f - midInset, ab.to.x, 1e-4f)
+        assertEquals(60f + midInset, bc.from.x, 1e-4f)
+        assertEquals(90f - leafInset, bc.to.x, 1e-4f)
+
+        // Every clipped edge sits exactly inset=radius+gap away from both centres.
+        val glyphById = scene.stars.associateBy { it.node.id }
+        for (edge in scene.edges) {
+            val fromGlyph = glyphById.getValue(edge.parentId)
+            val toGlyph = glyphById.getValue(edge.childId)
+            val gap = LINK_ENDPOINT_GAP_DP * density
+            assertEquals(fromGlyph.radiusPx + gap, edge.fromInsetPx, 1e-4f)
+            assertEquals(toGlyph.radiusPx + gap, edge.toInsetPx, 1e-4f)
+            val fromDx = edge.from.x - edge.fromCenter.x
+            val fromDy = edge.from.y - edge.fromCenter.y
+            assertEquals(edge.fromInsetPx, sqrt(fromDx * fromDx + fromDy * fromDy), 1e-3f)
+            val toDx = edge.to.x - edge.toCenter.x
+            val toDy = edge.to.y - edge.toCenter.y
+            assertEquals(edge.toInsetPx, sqrt(toDx * toDx + toDy * toDy), 1e-3f)
+        }
+    }
+
+    @Test
+    fun edges_areSkippedWhenTheTwoClippedStubsWouldOverlap() {
+        val density = 1f
+        val close = StarRenderSnapshot.build(
+            listOf(star("r", 0f, 0f), star("a", 8f, 0f, parent = "r")),
+            now,
+        )
+        // r has n=1 -> 4.98dp + 3dp gap = 7.98px inset; a has 3.00 + 3 = 6.0px.
+        // 7.98 + 6.0 > 8px centre distance, so no line is emitted at all.
+        val scene = buildStarMapScene(close, categories, DeepSpacePalette, densityPx = density)
+        assertEquals(2, scene.stars.size)
+        assertTrue(scene.edges.isEmpty())
+
+        // Just past the threshold the same edge is kept and both endpoints keep
+        // their inset (the segment is never collapsed to a point).
+        val breathable = StarRenderSnapshot.build(
+            listOf(star("r", 0f, 0f), star("a", 14f, 0f, parent = "r")),
+            now,
+        )
+        val kept = buildStarMapScene(breathable, categories, DeepSpacePalette, densityPx = density)
+        val edge = kept.edges.single()
+        assertEquals(7.98f, edge.fromInsetPx, 1e-4f)
+        assertEquals(6.0f, edge.toInsetPx, 1e-4f)
+        assertEquals(7.98f, edge.from.x, 1e-4f)
+        assertEquals(8.0f, edge.to.x, 1e-4f)
+    }
+
+    @Test
+    fun edges_clipAgainstCrosshairExtents_andSecondaryAlphaFollowsDimRamp() {
+        val density = 1f
+        val stars = listOf(
+            star("r", 0f, 0f, status = StarStatus.LANDED),
+            star("a", 60f, 0f, parent = "r"),
+            star("b", 0f, 15f, parent = "r"),
+            star("c", -15f, 0f, parent = "r"),
+        )
+        val snapshot = StarRenderSnapshot.build(stars, now)
+        val expectedRadiusPx = 6.95f * density // root with n=3 -> M4
+        val crosshairInset = expectedRadiusPx * STAR_CROSSHAIR_ARM_FACTOR +
+            LINK_ENDPOINT_GAP_DP * density
+        assertEquals(1.35f, STAR_CROSSHAIR_ARM_FACTOR, 0f)
+        assertEquals(0.35f, STAR_CROSSHAIR_GAP_FACTOR, 0f)
+        val scene = buildStarMapScene(snapshot, categories, DeepSpacePalette, densityPx = density)
+        val byId = scene.stars.associateBy { it.node.id }
+        assertEquals(StarGlyphShape.CROSSHAIR, byId.getValue("r").shape)
+        assertEquals(expectedRadiusPx, byId.getValue("r").radiusPx, 1e-4f)
+        val ra = scene.edges.single { it.parentId == "r" && it.childId == "a" }
+        assertEquals(crosshairInset, ra.fromInsetPx, 1e-4f)
+        assertEquals(crosshairInset, ra.from.x, 1e-4f)
+        // A DOT child is clipped by its circle radius, not by the crosshair arm.
+        assertEquals(3.00f + 3f, ra.toInsetPx, 1e-4f)
+
+        assertEquals(0.24f * 0.66f, linkAlphaFor(1f, StarMapEdgeTier.SECONDARY), 1e-6f)
+        assertEquals(0.10f * 0.66f, linkAlphaFor(STAR_DIM_BRIGHTNESS, StarMapEdgeTier.SECONDARY), 1e-6f)
+        assertEquals(0.17f * 0.66f, linkAlphaFor(0.675f, StarMapEdgeTier.SECONDARY), 1e-6f)
+        assertEquals(0.72f * 0.66f, linkHighlightAlphaFor(1f, StarMapEdgeTier.SECONDARY), 1e-6f)
     }
 
     @Test
@@ -234,7 +382,7 @@ class StarMapSceneTest {
         val snapshot = StarRenderSnapshot.build(
             listOf(
                 star("p", 0f, 0f, lastInteractedAt = now),
-                star("c", 12f, 0f, parent = "p", lastInteractedAt = old),
+                star("c", 20f, 0f, parent = "p", lastInteractedAt = old),
             ),
             now,
         )
@@ -253,7 +401,7 @@ class StarMapSceneTest {
                 star("p", 0f, 0f, lastInteractedAt = now),
                 star(
                     "c",
-                    12f,
+                    20f,
                     0f,
                     parent = "p",
                     lastInteractedAt = now - 15L * day,
@@ -275,7 +423,7 @@ class StarMapSceneTest {
         val atDue = StarRenderSnapshot.build(
             listOf(
                 star("p", 0f, 0f, lastInteractedAt = now),
-                star("c", 12f, 0f, parent = "p", lastInteractedAt = now - 30L * day),
+                star("c", 20f, 0f, parent = "p", lastInteractedAt = now - 30L * day),
             ),
             now,
             dormancy = ramp,
@@ -286,7 +434,7 @@ class StarMapSceneTest {
         val pastDue = StarRenderSnapshot.build(
             listOf(
                 star("p", 0f, 0f, lastInteractedAt = now),
-                star("c", 12f, 0f, parent = "p", lastInteractedAt = now - 30L * day - 1L),
+                star("c", 20f, 0f, parent = "p", lastInteractedAt = now - 30L * day - 1L),
             ),
             now,
             dormancy = ramp,

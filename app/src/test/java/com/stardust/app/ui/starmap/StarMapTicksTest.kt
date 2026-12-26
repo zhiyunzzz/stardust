@@ -157,4 +157,93 @@ class StarMapTicksTest {
         assertNotNull(StarMapTicks.visibleDecTicks(StarMapViewport(), landscape, 3f, 180f).firstOrNull())
         assertNull(StarMapTicks.visibleRaTicks(StarMapViewport(), landscape, 3f, 180f).firstOrNull { !it.major && it.label != null })
     }
+
+    @Test
+    fun rulerGeometryConstants_shareOneSourceForTicksAndLabels() {
+        assertEquals(9f, StarMapTicks.RULER_MAJOR_TICK_DP, 0f)
+        assertEquals(5f, StarMapTicks.RULER_MINOR_TICK_DP, 0f)
+        assertEquals(4f, StarMapTicks.RULER_LABEL_GAP_DP, 0f)
+        // RA labels hang only 4dp below the 9dp tick: top = 13dp.
+        assertEquals(13f, StarMapTicks.RULER_RA_LABEL_TOP_DP, 0f)
+        assertEquals(
+            StarMapTicks.RULER_MAJOR_TICK_DP + StarMapTicks.RULER_LABEL_GAP_DP,
+            StarMapTicks.RULER_RA_LABEL_TOP_DP,
+            0f,
+        )
+        // Dec labels sit right of the same 9dp tick: left = 13dp.
+        assertEquals(13f, StarMapTicks.RULER_DEC_LABEL_LEFT_DP, 0f)
+        assertEquals(
+            StarMapTicks.RULER_MAJOR_TICK_DP + StarMapTicks.RULER_LABEL_GAP_DP,
+            StarMapTicks.RULER_DEC_LABEL_LEFT_DP,
+            0f,
+        )
+        assertEquals(4f, StarMapTicks.RULER_CORNER_CLEARANCE_DP, 0f)
+        assertTrue(StarMapTicks.RULER_RA_LABEL_TOP_DP > StarMapTicks.RULER_MINOR_TICK_DP)
+        assertTrue(StarMapTicks.RULER_DEC_LABEL_LEFT_DP > StarMapTicks.RULER_MINOR_TICK_DP)
+    }
+
+    @Test
+    fun labelsOverlap_isStrict2dAabb_andGrowsOnlyTheSecondRectByClearance() {
+        // x-overlap only / y-overlap only: not a collision.
+        assertFalse(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 5f, 20f, 15f, 30f))
+        assertFalse(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 20f, 5f, 30f, 15f))
+        // Touching edges are not an overlap.
+        assertFalse(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 10f, 0f, 20f, 10f))
+        assertFalse(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 0f, 10f, 10f, 20f))
+        // One pixel of intrusion on both axes is.
+        assertTrue(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 9.5f, 9.5f, 20f, 20f))
+        // B sits 4px to the right of A: clearance 4 merely touches, so no overlap;
+        // clearance 5 grows B enough to collide.
+        assertFalse(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 14f, 0f, 24f, 10f, clearancePx = 4f))
+        assertTrue(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 14f, 0f, 24f, 10f, clearancePx = 5f))
+        // Negative clearance is clamped to zero.
+        assertFalse(StarMapTicks.labelsOverlap(0f, 0f, 10f, 10f, 14f, 0f, 24f, 10f, clearancePx = -50f))
+    }
+
+    @Test
+    fun defaultZoomCorner_ra00hLabelIsRejectedBesideThePlus90DecLabel_unlessItClearsTheGutter() {
+        val density = 3f
+        // Observed default 1080px-wide layout: RA label top = 13dp, Dec label left = 13dp.
+        val labelTop = StarMapTicks.RULER_RA_LABEL_TOP_DP * density
+        val decLeft = StarMapTicks.RULER_DEC_LABEL_LEFT_DP * density
+        val labelHeight = 15f * density
+        val raWidth = 30f * density
+        val decWidth = 34f * density
+        val clearance = StarMapTicks.RULER_CORNER_CLEARANCE_DP * density
+        val decRight = decLeft + decWidth
+        val decBottom = labelTop + labelHeight
+        // x=0 (00h at the default viewport): the label starts left of +90° and runs into it.
+        assertTrue(
+            StarMapTicks.labelsOverlap(
+                0f, labelTop, raWidth, labelTop + labelHeight,
+                decLeft, labelTop, decRight, decBottom,
+                clearancePx = clearance,
+            ),
+        )
+        // At x=0 and even slightly further right the RA label still collides.
+        assertTrue(
+            StarMapTicks.labelsOverlap(
+                20f, labelTop, 20f + raWidth, labelTop + labelHeight,
+                decLeft, labelTop, decRight, decBottom,
+                clearancePx = clearance,
+            ),
+        )
+        // Only once its left edge clears the +90° label plus the 4dp gutter is it drawn.
+        val clearLeft = decRight + clearance
+        assertFalse(
+            StarMapTicks.labelsOverlap(
+                clearLeft, labelTop, clearLeft + raWidth, labelTop + labelHeight,
+                decLeft, labelTop, decRight, decBottom,
+                clearancePx = clearance,
+            ),
+        )
+        // Without the gutter the label would still be skipped a little earlier.
+        assertTrue(
+            StarMapTicks.labelsOverlap(
+                clearLeft - 1f, labelTop, clearLeft - 1f + raWidth, labelTop + labelHeight,
+                decLeft, labelTop, decRight, decBottom,
+                clearancePx = clearance,
+            ),
+        )
+    }
 }

@@ -176,6 +176,9 @@ class StarMapViewportTest {
     fun contentBounds_padsCoreRadiiAndIgnoresNonFinitePositions() {
         val node = renderNode("a", posX = 10f, posY = 20f, radiusDp = 6f)
         assertEquals(Rect(4f, 24f, 36f, 56f), StarMapViewportPolicy.contentBounds(listOf(node), 2f))
+        // S10i: bounds pad the painted M1..M4 effective radius, not the raw core radius.
+        val tiered = renderNode("tiered", posX = 10f, posY = 20f, radiusDp = 6f).copy(effectiveRadiusDp = 2f)
+        assertEquals(Rect(12f, 32f, 28f, 48f), StarMapViewportPolicy.contentBounds(listOf(tiered), 2f))
 
         val invalid = renderNode("nan", posX = Float.NaN, posY = 20f)
         assertNull(StarMapViewportPolicy.contentBounds(listOf(invalid), 2f))

@@ -38,6 +38,15 @@ object StarMapTicks {
     const val DEC_MINOR_STEP_DEGREES = 6
     const val DEC_MIN_DEGREES = -90
     const val DEC_MAX_DEGREES = 90
+    /** Compile-time label of [DEC_MAX_DEGREES]; safe to look up on the draw path. */
+    const val DEC_MAX_LABEL = "+90°"
+    const val RULER_MAJOR_TICK_DP = 9f
+    const val RULER_MINOR_TICK_DP = 5f
+    const val RULER_LABEL_GAP_DP = 4f
+    const val RULER_RA_LABEL_TOP_DP = RULER_MAJOR_TICK_DP + RULER_LABEL_GAP_DP
+    const val RULER_DEC_LABEL_LEFT_DP = RULER_MAJOR_TICK_DP + RULER_LABEL_GAP_DP
+    /** Extra air required between an RA label and the top-left `+90°` Dec label. */
+    const val RULER_CORNER_CLEARANCE_DP = 4f
 
     private val RA_MAJOR_STEPS = intArrayOf(1, 2, 4, 6, 12)
     private val DEC_MAJOR_STEPS = intArrayOf(6, 12, 18, 30, 60, 90)
@@ -62,7 +71,33 @@ object StarMapTicks {
     /** Formats e.g. 18 as "+18°", -6 as "-6°", 0 as "0°". */
     fun formatDec(degrees: Float): String {
         val rounded = degrees.roundToInt().coerceIn(DEC_MIN_DEGREES, DEC_MAX_DEGREES)
-        return if (rounded == 0) "0°" else String.format(Locale.ROOT, "%+d°", rounded)
+        return when (rounded) {
+            0 -> "0°"
+            DEC_MAX_DEGREES -> DEC_MAX_LABEL
+            else -> String.format(Locale.ROOT, "%+d°", rounded)
+        }
+    }
+
+    /**
+     * Pure 2D AABB overlap with an optional clearance ring around rect B.
+     * Rect A is `[aLeft, aRight] × [aTop, aBottom]`, B is `[bLeft, bRight] ×
+     * [bTop, bBottom]`. Strict inequalities mean merely touching edges do not
+     * overlap; a positive [clearancePx] grows B on every side. Allocation-free.
+     */
+    fun labelsOverlap(
+        aLeft: Float,
+        aTop: Float,
+        aRight: Float,
+        aBottom: Float,
+        bLeft: Float,
+        bTop: Float,
+        bRight: Float,
+        bBottom: Float,
+        clearancePx: Float = 0f,
+    ): Boolean {
+        val clear = clearancePx.coerceAtLeast(0f)
+        return aLeft < bRight + clear && aRight > bLeft - clear &&
+            aTop < bBottom + clear && aBottom > bTop - clear
     }
 
     /**

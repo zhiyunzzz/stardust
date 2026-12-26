@@ -13,6 +13,7 @@ import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StarSpectrum
 import com.stardust.app.ui.theme.nightVisionStarColor
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /** 30-day dimming multiplies the whole glyph by this factor (DESIGN_SYSTEM §6.4). */
 const val STAR_DIM_BRIGHTNESS: Float = 0.35f
@@ -21,6 +22,20 @@ const val LINK_BASE_ALPHA: Float = 0.24f
 const val LINK_DIMMED_ALPHA: Float = 0.10f
 const val LINK_HIGHLIGHT_ALPHA: Float = 0.72f
 const val LINK_DIM_HIGHLIGHT_ALPHA: Float = 0.35f
+
+/** S10i two-tier links: root-direct edges keep 1× weight, deeper edges are lighter. */
+const val LINK_SECONDARY_WIDTH_FACTOR: Float = 0.72f
+const val LINK_SECONDARY_ALPHA_FACTOR: Float = 0.66f
+
+/** Gap in dp kept between a link's trimmed end and its glyph extent. */
+const val LINK_ENDPOINT_GAP_DP: Float = 3f
+
+/** Shared by glyph drawing and endpoint trimming so the crosshair bounds agree. */
+const val STAR_CROSSHAIR_ARM_FACTOR: Float = 1.35f
+const val STAR_CROSSHAIR_GAP_FACTOR: Float = 0.35f
+
+/** Primary = direct child of a root; every deeper parent link is secondary. */
+enum class StarMapEdgeTier { PRIMARY, SECONDARY }
 
 /**
  * S8a maturity glyph mapping. No sparkle/star variant exists in the public
@@ -56,6 +71,26 @@ fun linkHighlightAlphaFor(brightness: Float, floor: Float = STAR_DIM_BRIGHTNESS)
     return LINK_HIGHLIGHT_ALPHA + (LINK_DIM_HIGHLIGHT_ALPHA - LINK_HIGHLIGHT_ALPHA) * dimFraction(brightness, floor)
 }
 
+fun linkTierWidthFactor(tier: StarMapEdgeTier): Float =
+    if (tier == StarMapEdgeTier.SECONDARY) LINK_SECONDARY_WIDTH_FACTOR else 1f
+
+fun linkTierAlphaFactor(tier: StarMapEdgeTier): Float =
+    if (tier == StarMapEdgeTier.SECONDARY) LINK_SECONDARY_ALPHA_FACTOR else 1f
+
+/** Tier-aware edge alpha; dormancy brightness is resolved before the tier factor. */
+fun linkAlphaFor(
+    brightness: Float,
+    tier: StarMapEdgeTier,
+    floor: Float = STAR_DIM_BRIGHTNESS,
+): Float = linkAlphaFor(brightness, floor) * linkTierAlphaFactor(tier)
+
+/** Tier-aware highlighted edge alpha (branch selection / hover). */
+fun linkHighlightAlphaFor(
+    brightness: Float,
+    tier: StarMapEdgeTier,
+    floor: Float = STAR_DIM_BRIGHTNESS,
+): Float = linkHighlightAlphaFor(brightness, floor) * linkTierAlphaFactor(tier)
+
 private fun dimFraction(brightness: Float, floor: Float): Float {
     val low = floor.coerceIn(0f, 1f)
     if (brightness >= 1f || low >= 1f) return 0f
@@ -78,23 +113,33 @@ data class StarGlyph(
     val dimBrightness: Float,
 )
 
-/** A constellation link drawn in the active theme's link colour. */
+/**
+ * A constellation link drawn in the active theme's link colour. [fromCenter] /
+ * [toCenter] are raw glyph centres for live drag re-trimming; [from] / [to] are
+ * the pre-trimmed world segment between the two glyph extents.
+ */
 @Immutable
 data class StarMapEdge(
     val parentId: String,
     val childId: String,
+    val fromCenter: Offset,
+    val toCenter: Offset,
     val from: Offset,
     val to: Offset,
+    val fromInsetPx: Float,
+    val toInsetPx: Float,
+    val tier: StarMapEdgeTier,
     val parentColor: Color,
     val childColor: Color,
     val baseAlpha: Float,
+    val highlightAlpha: Float,
     val brush: Brush,
     val highlightBrush: Brush,
     /** Unclamped world width; the Canvas applies the 1px viewport clamp. */
     val widthPx: Float,
 )
 
-/** A named constellation label anchored above its subtree centroid. */
+/** A named constellation label anchored above the top-centre of its subtree bounds. */
 @Immutable
 data class StarMapLabel(
     val text: String,
@@ -188,7 +233,7 @@ fun buildStarMapScene(
     val stars = snapshot.nodes.map { node ->
         val color = starColorFor(node.categoryId, colorMap, palette)
         val world = Offset(node.posX * density, node.posY * density)
-        val radius = max(node.coreRadiusDp * density, 1f)
+        val radius = max(node.effectiveRadiusDp * density, 1f)
         val glyph = StarGlyph(
             node = node,
             world = world,
@@ -202,51 +247,74 @@ fun buildStarMapScene(
     }
 
     val edgeWidthPx = max(params.linkWidthDp * density, 0.25f)
+    val endpointGapPx = LINK_ENDPOINT_GAP_DP * density
     val edges = snapshot.edges.mapNotNull { edge ->
         val parent = glyphsById[edge.parentId] ?: return@mapNotNull null
         val child = glyphsById[edge.childId] ?: return@mapNotNull null
-        val alpha = linkAlphaFor(child.dimBrightness, params.dormancy.floor)
-        val highlightAlpha = linkHighlightAlphaFor(child.dimBrightness, params.dormancy.floor)
+        val dx = child.world.x - parent.world.x
+        val dy = child.world.y - parent.world.y
+        val distance = sqrt(dx * dx + dy * dy)
+        if (distance <= 0f) return@mapNotNull null
+        val fromInset = linkEndpointInsetPx(parent, endpointGapPx)
+        val toInset = linkEndpointInsetPx(child, endpointGapPx)
+        // A segment shorter than both trims would draw backwards across the glyphs.
+        if (distance <= fromInset + toInset) return@mapNotNull null
+        val ux = dx / distance
+        val uy = dy / distance
+        val from = Offset(parent.world.x + ux * fromInset, parent.world.y + uy * fromInset)
+        val to = Offset(child.world.x - ux * toInset, child.world.y - uy * toInset)
+        val tier = if (parent.node.depth == 0) StarMapEdgeTier.PRIMARY else StarMapEdgeTier.SECONDARY
+        val alpha = linkAlphaFor(child.dimBrightness, tier, params.dormancy.floor)
+        val highlightAlpha = linkHighlightAlphaFor(child.dimBrightness, tier, params.dormancy.floor)
         val normalBrush = Brush.linearGradient(
             colors = listOf(
                 palette.link.copy(alpha = alpha),
                 palette.link.copy(alpha = alpha),
             ),
-            start = parent.world,
-            end = child.world,
+            start = from,
+            end = to,
         )
         StarMapEdge(
             parentId = edge.parentId,
             childId = edge.childId,
-            from = parent.world,
-            to = child.world,
+            fromCenter = parent.world,
+            toCenter = child.world,
+            from = from,
+            to = to,
+            fromInsetPx = fromInset,
+            toInsetPx = toInset,
+            tier = tier,
             parentColor = parent.color,
             childColor = child.color,
             baseAlpha = alpha,
+            highlightAlpha = highlightAlpha,
             brush = normalBrush,
             highlightBrush = Brush.linearGradient(
                 colors = listOf(
                     palette.link.copy(alpha = highlightAlpha),
                     palette.link.copy(alpha = highlightAlpha),
                 ),
-                start = parent.world,
-                end = child.world,
+                start = from,
+                end = to,
             ),
-            widthPx = edgeWidthPx,
+            widthPx = edgeWidthPx * linkTierWidthFactor(tier),
         )
     }
 
     val labels = snapshot.nodes.mapNotNull { node ->
-        val centroid = node.constellationCentroid ?: return@mapNotNull null
         val text = node.constellationName?.trim().orEmpty()
-        if (text.isEmpty()) {
-            null
-        } else {
-            StarMapLabel(
-                text = text,
-                world = Offset(centroid.x * density, centroid.y * density),
+        if (text.isEmpty()) return@mapNotNull null
+        val bounds = node.constellationBounds
+        val world = if (bounds != null) {
+            Offset(
+                x = (bounds.minX + bounds.maxX) * 0.5f * density,
+                y = bounds.minY * density,
             )
+        } else {
+            val centroid = node.constellationCentroid ?: return@mapNotNull null
+            Offset(centroid.x * density, centroid.y * density)
         }
+        StarMapLabel(text = text, world = world)
     }
 
     return StarMapScene(
@@ -256,4 +324,14 @@ fun buildStarMapScene(
         orbitPattern = params.orbitPattern,
         linkPattern = params.linkPattern,
     )
+}
+
+/** Radius from the glyph centre to its outer drawn extent, plus the link gap. */
+private fun linkEndpointInsetPx(glyph: StarGlyph, gapPx: Float): Float {
+    val extent = if (glyph.shape == StarGlyphShape.CROSSHAIR) {
+        glyph.radiusPx * STAR_CROSSHAIR_ARM_FACTOR
+    } else {
+        glyph.radiusPx
+    }
+    return extent + gapPx
 }
