@@ -1,16 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Capture-entry glyph: four broken ring segments (r=6.2dp), four short outer ticks and a 2.5dp solid core on one 2.0dp line. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Four 60-degree arcs; the 30-degree breaks sit on the up/right/down/left axes. -->
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
         android:strokeWidth="2"
-        android:pathData="M17.99,10.40A6.2,6.2 0 0,1 10.40,17.99M6.01,13.60A6.2,6.2 0 0,1 13.60,6.01M17.09,6.91L19.35,4.65" />
+        android:pathData="M17.99,13.60 A6.2,6.2 0 0,1 13.60,17.99 M10.40,17.99 A6.2,6.2 0 0,1 6.01,13.60 M6.01,10.40 A6.2,6.2 0 0,1 10.40,6.01 M13.60,6.01 A6.2,6.2 0 0,1 17.99,10.40" />
+    <!-- Four short outer ticks on radius 8.7dp..10.2dp, detached from the ring. -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2"
+        android:pathData="M12,3.3 L12,1.8 M12,20.7 L12,22.2 M3.3,12 L1.8,12 M20.7,12 L22.2,12" />
+    <!-- Solid anchor core, r=2.5dp. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M12,9.1A2.9,2.9 0 1,1 11.99,9.1Z" />
+        android:pathData="M12,9.5 A2.5,2.5 0 1,1 12,14.5 A2.5,2.5 0 1,1 12,9.5 Z" />
 </vector>
