@@ -35,9 +35,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -47,12 +49,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.data.local.entity.CategoryEntity
+import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.focus.ActiveFocus
 import com.stardust.app.focus.FocusAntiBurnIn
 import com.stardust.app.focus.FocusClockFormat
@@ -70,14 +76,21 @@ import com.stardust.app.ui.starmap.InlineNote
 import com.stardust.app.ui.starmap.SectionLabel
 import com.stardust.app.ui.starmap.StarMapCanvas
 import com.stardust.app.ui.starmap.StarMapViewportPolicy
+import com.stardust.app.ui.starmap.StarPreviewCard
 import com.stardust.app.ui.starmap.StarRenderSnapshot
 import com.stardust.app.ui.starmap.StarfieldSystemMode
+import com.stardust.app.ui.starmap.divergenceIdsFor
+import com.stardust.app.ui.starmap.hitTestStar
 import com.stardust.app.ui.starmap.parseCategoryColorHex
+import com.stardust.app.ui.starmap.starStatusLabel
 import com.stardust.app.ui.theme.NightVisionPalette
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
+import com.stardust.app.ui.theme.motion.StardustMotionSpec
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -192,7 +205,7 @@ internal fun FocusSetupSheet(
                     selectedBadge = true,
                 )
                 InlineNote(
-                    text = "暗红夜视会把星图与专注界面统一压入暗红光系。",
+                    text = "暗红夜视只改变星点与连线光谱，界面保持曜石底色。",
                     modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                 )
             }
@@ -219,20 +232,120 @@ internal fun FocusPreflightScreen(
     onStart: () -> Unit,
     modifier: Modifier = Modifier,
     shift: FocusShift = FocusShift(0f, 0f),
+    snapshot: StarRenderSnapshot? = null,
+    categories: List<CategoryEntity> = emptyList(),
+    stars: List<StarEntity> = emptyList(),
+    systemMode: StarfieldSystemMode = StarfieldSystemMode(animatorEnabled = true, powerSaveMode = false),
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
+    motifIds: Set<String> = emptySet(),
+    inspectedStarId: String? = null,
+    onInspectStar: (String?) -> Unit = {},
+    onToggleMotif: ((String) -> Boolean)? = null,
+    onOpenStarDetail: ((String) -> Unit)? = null,
 ) {
     val colors = StardustTheme.colors
-    Column(
+    val densityPx = LocalDensity.current.density
+    var preflightSize by remember { mutableStateOf(IntSize.Zero) }
+    val preflightRect = remember(preflightSize, densityPx) {
+        Rect(
+            left = 48f * densityPx,
+            top = 112f * densityPx,
+            right = (preflightSize.width - 48f * densityPx).coerceAtLeast(120f * densityPx),
+            bottom = (preflightSize.height - 140f * densityPx).coerceAtLeast(220f * densityPx),
+        )
+    }
+    val preflightViewport = remember(snapshot, preflightRect, densityPx) {
+        snapshot?.let {
+            val bounds = StarMapViewportPolicy.contentBounds(it.nodes, densityPx)
+            StarMapViewportPolicy.defaultViewport(bounds, preflightRect)
+        }
+    }
+    val divergence = remember(snapshot, inspectedStarId, motifIds) {
+        snapshot?.divergenceIdsFor(inspectedStarId, motifIds)
+    }
+    val currentSnapshot by rememberUpdatedState(snapshot)
+    val currentViewport by rememberUpdatedState(preflightViewport)
+    val currentInspected by rememberUpdatedState(inspectedStarId)
+    val currentOnInspect by rememberUpdatedState(onInspectStar)
+    val inspectedNode = remember(snapshot, inspectedStarId) {
+        inspectedStarId?.let { snapshot?.byId?.get(it) }
+    }
+    val inspectedStar = remember(stars, inspectedStarId) {
+        inspectedStarId?.let { id -> stars.firstOrNull { it.id == id } }
+    }
+    Box(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { preflightSize = it }
             .stardustSkyBackground(colors)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .graphicsLayer {
-                translationX = shift.xDp * density
-                translationY = shift.yDp * density
-            }
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downPos = down.position
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (FocusExitGesture.longPressCancelledByDrift(
+                                change.position.x - downPos.x,
+                                change.position.y - downPos.y,
+                                densityPx,
+                            )
+                        ) {
+                            moved = true
+                        }
+                        if (!change.pressed) {
+                            if (!moved && !change.isConsumed) {
+                                val snap = currentSnapshot
+                                val vp = currentViewport
+                                val hitId = if (snap != null && vp != null) {
+                                    snap.hitTestStar(downPos, vp, densityPx)
+                                } else {
+                                    null
+                                }
+                                if (hitId != null) {
+                                    currentOnInspect(if (hitId == currentInspected) null else hitId)
+                                } else if (currentInspected != null) {
+                                    currentOnInspect(null)
+                                }
+                            }
+                            break
+                        }
+                    }
+                }
+            },
     ) {
+        if (snapshot != null && preflightViewport != null) {
+            StarMapCanvas(
+                snapshot = snapshot,
+                categories = categories,
+                viewport = preflightViewport,
+                canvasSize = preflightSize,
+                systemMode = systemMode,
+                nightVisionStars = nightVision,
+                selectedBranchIds = divergence?.branchIds.orEmpty(),
+                selectedStarId = inspectedStarId,
+                motifIds = motifIds,
+                peerMotifIds = divergence?.peerMotifIds.orEmpty(),
+                idleStarAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
+                idleEdgeAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
+                unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,
+                unselectedEdgeAlpha = FOCUS_UNSELECTED_EDGE_ALPHA,
+                peerMotifAlpha = FOCUS_PEER_MOTIF_ALPHA,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .graphicsLayer {
+                    translationX = shift.xDp * density
+                    translationY = shift.yDp * density
+                }
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -291,22 +404,22 @@ internal fun FocusPreflightScreen(
                 actionLabel = if (dndAccessGranted) "管理勿扰权限" else "去授权",
                 onAction = onOpenDndSettings,
             )
-            if (nightVision) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NightVisionBadge("暗红夜视")
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "已启用 · 开始后整页转入暗红光系",
-                        style = StardustType.bodyCompact,
-                        color = colors.textSecondary,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .alpha(if (nightVision) 1f else 0f)
+                    .then(if (nightVision) Modifier else Modifier.clearAndSetSemantics {}),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NightVisionBadge("暗红夜视")
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "已启用 · 开始后星点转入暗红光谱",
+                    style = StardustType.bodyCompact,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
         if (!airplaneModeOn) {
@@ -323,6 +436,23 @@ internal fun FocusPreflightScreen(
             modifier = Modifier.fillMaxWidth(),
             onClick = onStart,
         )
+        }
+        if (inspectedNode != null) {
+            StarPreviewCard(
+                node = inspectedNode,
+                content = inspectedStar?.content,
+                statusConfig = statusConfig,
+                isMotif = inspectedNode.id in motifIds,
+                onDismiss = { onInspectStar(null) },
+                readOnlyHint = "专注准备中仅只读预览，返回星图后可编辑",
+                motionEnabled = systemMode.motionEnabled,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .padding(bottom = 64.dp),
+            )
+        }
     }
 }
 
@@ -406,6 +536,13 @@ internal fun FocusActiveScreen(
     onRequestEscape: () -> Unit,
     modifier: Modifier = Modifier,
     shift: FocusShift = FocusShift(0f, 0f),
+    stars: List<StarEntity> = emptyList(),
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
+    motifIds: Set<String> = emptySet(),
+    inspectedStarId: String? = null,
+    onInspectStar: (String?) -> Unit = {},
+    onToggleMotif: ((String) -> Boolean)? = null,
+    onOpenStarDetail: ((String) -> Unit)? = null,
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -421,6 +558,12 @@ internal fun FocusActiveScreen(
     }
     var activeSize by remember { mutableStateOf(IntSize.Zero) }
     val densityPx = density.density
+    val nightVisionLabel = if (active.nightVision) "关闭夜视" else "开启夜视"
+    val nightVisionButtonInteraction = remember(active.sessionId) { MutableInteractionSource() }
+    // 0.62 resting → 0.90 after the 340ms silent + 500ms sweep; drift or a
+    // short tap settles it back over 80ms. Read only inside graphicsLayer so
+    // the sweep redraws the hint without recomposing the focus screen.
+    val hintAlpha = remember(active.sessionId) { Animatable(FocusExitGesture.LONG_PRESS_HINT_REST) }
     val activeRect = remember(activeSize, densityPx) {
         Rect(
             left = 56f * densityPx,
@@ -433,6 +576,21 @@ internal fun FocusActiveScreen(
         val bounds = StarMapViewportPolicy.contentBounds(snapshot.nodes, densityPx)
         StarMapViewportPolicy.defaultViewport(bounds, activeRect)
     }
+    val divergence = remember(snapshot, inspectedStarId, motifIds) {
+        snapshot.divergenceIdsFor(inspectedStarId, motifIds)
+    }
+    val inspectedNode = remember(snapshot, inspectedStarId) {
+        inspectedStarId?.let { snapshot.byId[it] }
+    }
+    val inspectedStar = remember(stars, inspectedStarId) {
+        inspectedStarId?.let { id -> stars.firstOrNull { it.id == id } }
+    }
+    val currentSnapshot by rememberUpdatedState(snapshot)
+    val currentViewport by rememberUpdatedState(activeViewport)
+    val currentShift by rememberUpdatedState(shift)
+    val currentSize by rememberUpdatedState(activeSize)
+    val currentInspected by rememberUpdatedState(inspectedStarId)
+    val currentOnInspect by rememberUpdatedState(onInspectStar)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -440,55 +598,114 @@ internal fun FocusActiveScreen(
             .stardustSkyBackground(colors)
             .pointerInput(active.sessionId) {
                 val densityPx = density.density
-                // S9 exit gesture: long press (stay within 12dp for 900ms) or
-                // a clearly vertical swipe up (96dp+). Short taps are ignored;
-                // a drift beyond the long-press tolerance cancels the timer.
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val downPosition = down.position
-                    val tracker = FocusExitGestureTracker()
-                    var released = false
-                    // Restricted pointer scope: the long-press timeout must be
-                    // observed with withTimeoutOrNull rather than a launched
-                    // child coroutine. Drift breaks out of the timed window but
-                    // leaves the gesture alive for the swipe-up watch below.
-                    val timedOut = withTimeoutOrNull(FocusExitGesture.LONG_PRESS_MS) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val dx = change.position.x - downPosition.x
-                            val dy = change.position.y - downPosition.y
-                            if (tracker.onPointer(dx, dy, densityPx, change.pressed)) {
-                                released = true
-                                onRequestEscape()
-                                break
-                            }
-                            if (!change.pressed) {
-                                released = true
-                                break
-                            }
-                            // The pending long press is cancelled by drift; stop
-                            // waiting for the timer and keep watching the swipe.
-                            if (!tracker.longPressActive) break
+                // Exit gesture: hold still for 900ms (340ms silent + 500ms
+                // hint sweep + 60ms lock) or a clearly vertical swipe up
+                // (96dp+). Short taps inspect background stars without
+                // leaving focus; drifting beyond 12dp cancels the hold.
+                coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val downPosition = down.position
+                        val tracker = FocusExitGestureTracker()
+                        var released = false
+                        var shortTapCandidate = true
+                        var releaseConsumed = false
+                        val holdHint = launch {
+                            delay(FocusExitGesture.LONG_PRESS_SILENT_MS)
+                            hintAlpha.animateTo(
+                                targetValue = FocusExitGesture.LONG_PRESS_HINT_PEAK,
+                                animationSpec = tween(
+                                    durationMillis = StardustMotionSpec.DwellSweep,
+                                    easing = StardustMotionSpec.Escapement,
+                                ),
+                            )
                         }
-                    }
-                    if (timedOut == null && !released && !tracker.triggered) {
-                        if (tracker.onLongPressElapsed()) {
-                            onRequestEscape()
+                        var hintSettling = false
+                        fun settleHint() {
+                            if (hintSettling) return
+                            hintSettling = true
+                            holdHint.cancel()
+                            launch {
+                                hintAlpha.animateTo(
+                                    targetValue = FocusExitGesture.LONG_PRESS_HINT_REST,
+                                    animationSpec = tween(
+                                        durationMillis = StardustMotionSpec.AbortOut,
+                                        easing = StardustMotionSpec.Detent,
+                                    ),
+                                )
+                            }
                         }
-                    }
-                    // A drifting gesture that never swiped up is harmless; one
-                    // that keeps going upward before release still commits.
-                    if (!released && !tracker.triggered) {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val dx = change.position.x - downPosition.x
-                            val dy = change.position.y - downPosition.y
-                            if (tracker.onPointer(dx, dy, densityPx, change.pressed)) {
+                        // Restricted pointer scope: the long-press timeout must be
+                        // observed with withTimeoutOrNull rather than a launched
+                        // child coroutine. Drift breaks out of the timed window but
+                        // leaves the gesture alive for the swipe-up watch below.
+                        val timedOut = withTimeoutOrNull(FocusExitGesture.LONG_PRESS_MS) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val dx = change.position.x - downPosition.x
+                                val dy = change.position.y - downPosition.y
+                                if (tracker.onPointer(dx, dy, densityPx, change.pressed)) {
+                                    released = true
+                                    shortTapCandidate = false
+                                    onRequestEscape()
+                                    break
+                                }
+                                if (!tracker.longPressActive && change.pressed) {
+                                    shortTapCandidate = false
+                                }
+                                if (!change.pressed) {
+                                    released = true
+                                    releaseConsumed = change.isConsumed
+                                    break
+                                }
+                                // The pending long press is cancelled by drift; stop
+                                // waiting for the timer and keep watching the swipe.
+                                if (!tracker.longPressActive) break
+                            }
+                        }
+                        if (timedOut == null && !released && !tracker.triggered) {
+                            shortTapCandidate = false
+                            if (tracker.onLongPressElapsed()) {
                                 onRequestEscape()
                             }
-                            if (!change.pressed) break
+                        }
+                        if (!tracker.longPressActive) settleHint()
+                        // A short tap inspects the star under the finger (or
+                        // dismisses the preview card on empty sky).
+                        if (released && shortTapCandidate && !tracker.triggered && !releaseConsumed) {
+                            val topGuardPx = 64f * densityPx
+                            val bottomGuardPx = currentSize.height - 84f * densityPx
+                            if (downPosition.y in topGuardPx..bottomGuardPx) {
+                                val adjustedPoint = Offset(
+                                    x = downPosition.x - currentShift.xDp * densityPx,
+                                    y = downPosition.y - currentShift.yDp * densityPx,
+                                )
+                                val hitId = currentSnapshot.hitTestStar(
+                                    screenPoint = adjustedPoint,
+                                    viewport = currentViewport,
+                                    densityPx = densityPx,
+                                )
+                                if (hitId != null) {
+                                    currentOnInspect(if (hitId == currentInspected) null else hitId)
+                                } else if (currentInspected != null) {
+                                    currentOnInspect(null)
+                                }
+                            }
+                        }
+                        // A drifting gesture that never swiped up is harmless; one
+                        // that keeps going upward before release still commits.
+                        if (!released && !tracker.triggered) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val dx = change.position.x - downPosition.x
+                                val dy = change.position.y - downPosition.y
+                                if (tracker.onPointer(dx, dy, densityPx, change.pressed)) {
+                                    onRequestEscape()
+                                }
+                                if (!change.pressed) break
+                            }
                         }
                     }
                 }
@@ -509,6 +726,15 @@ internal fun FocusActiveScreen(
                 canvasSize = activeSize,
                 systemMode = systemMode,
                 nightVisionStars = active.nightVision,
+                selectedBranchIds = divergence.branchIds,
+                selectedStarId = inspectedStarId,
+                motifIds = motifIds,
+                peerMotifIds = divergence.peerMotifIds,
+                idleStarAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
+                idleEdgeAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
+                unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,
+                unselectedEdgeAlpha = FOCUS_UNSELECTED_EDGE_ALPHA,
+                peerMotifAlpha = FOCUS_PEER_MOTIF_ALPHA,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -525,30 +751,41 @@ internal fun FocusActiveScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "专注模式",
                     style = StardustType.constellationLabel,
                     color = colors.textSecondary,
+                    maxLines = 1,
+                    softWrap = false,
                 )
                 if (dimmed) {
                     Text(
                         text = " · 已调暗",
                         style = StardustType.constellationLabel,
                         color = colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                if (active.nightVision) {
-                    NightVisionBadge("暗红夜视")
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
+                // The slot stays composed (alpha 0 when off) so toggling night
+                // vision never shifts the mode tag or changes the bar height.
+                NightVisionBadge(
+                    text = "暗红夜视",
+                    visible = active.nightVision,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = modeTag,
                     style = StardustType.focusModeTag,
                     color = colors.textMuted,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.semantics {
                         contentDescription = if (active.isUnlimited) {
                             "无限制模式"
@@ -605,40 +842,72 @@ internal fun FocusActiveScreen(
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
-            // Quiet, centered exit hint above the bottom status row (10–11sp,
-            // 0.08em, secondary ink at 0.62 alpha — 0.70 under night vision so
-            // the dark-red page keeps the same readable weight). The row keeps
-            // only the star count on the left and the night-vision toggle on
-            // the right.
+            // Quiet exit hint above the bottom status row. Its alpha is owned
+            // by the hold gesture: 0.62 at rest, 0.62→0.90 across the sweep,
+            // then back to 0.62 when the gesture is released or drifts away.
             Text(
                 text = "长按或上滑可提前结束",
                 style = StardustType.focusExitHint,
-                color = colors.textSecondary.copy(
-                    alpha = if (colors.isNightVision) 0.70f else 0.62f,
-                ),
+                color = colors.textSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = hintAlpha.value }
                     .padding(bottom = 18.dp),
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "本次已落星 ${active.starsCreatedCount}",
                     style = StardustType.numericMeta,
                     color = colors.textMuted,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.weight(1f),
                 )
                 ActionButton(
-                    text = if (active.nightVision) "关闭夜视" else "开启夜视",
+                    text = nightVisionLabel,
+                    modifier = Modifier
+                        .width(104.dp)
+                        .height(48.dp),
+                    interactionSource = nightVisionButtonInteraction,
+                    pressInvert = true,
                     onClick = onToggleNightVision,
                 )
             }
         }
+        if (inspectedNode != null) {
+            StarPreviewCard(
+                node = inspectedNode,
+                content = inspectedStar?.content,
+                statusConfig = statusConfig,
+                isMotif = inspectedNode.id in motifIds,
+                onDismiss = { onInspectStar(null) },
+                readOnlyHint = "专注中仅只读预览，结束后可在主星图编辑",
+                motionEnabled = systemMode.motionEnabled,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .graphicsLayer {
+                        translationX = shift.xDp * density.density
+                        translationY = shift.yDp * density.density
+                    }
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(bottom = 66.dp),
+            )
+        }
     }
 }
+
+private const val FOCUS_PREFLIGHT_IDLE_ALPHA = 0.24f
+private const val FOCUS_ACTIVE_IDLE_ALPHA = 0.28f
+private const val FOCUS_UNSELECTED_STAR_ALPHA = 0.18f
+private const val FOCUS_UNSELECTED_EDGE_ALPHA = 0.16f
+private const val FOCUS_PEER_MOTIF_ALPHA = 0.76f
 
 @Composable
 internal fun FocusMeteorScreen(
@@ -911,8 +1180,10 @@ private fun FocusToggleRow(
             color = colors.textPrimary,
             modifier = Modifier.weight(1f),
         )
-        if (selected && selectedBadge) {
-            NightVisionBadge("已选")
+        if (selectedBadge) {
+            // Always occupy the badge slot; the off state is alpha 0, not a
+            // different layout, so toggling never shifts the row content.
+            NightVisionBadge(text = "已选", visible = selected)
         } else {
             Text(
                 text = if (selected) "已选" else "选择",
@@ -923,14 +1194,26 @@ private fun FocusToggleRow(
     }
 }
 
-/** Compact night-vision state badge: the only filled use of nvAccentPrimary. */
+/**
+ * Compact night-vision state badge: the only filled use of nvAccentPrimary.
+ * The composable stays in the layout when [visible] is false (alpha 0 and
+ * hidden from accessibility) so its slot keeps a stable width and height.
+ */
 @Composable
-private fun NightVisionBadge(text: String) {
+private fun NightVisionBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+) {
     Text(
         text = text,
         style = StardustType.numericMeta,
         color = NightVisionPalette.onAccent,
-        modifier = Modifier
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier
+            .alpha(if (visible) 1f else 0f)
+            .then(if (visible) Modifier else Modifier.clearAndSetSemantics {})
             .clip(RoundedCornerShape(6.dp))
             .background(NightVisionPalette.accentPrimary)
             .padding(horizontal = 8.dp, vertical = 3.dp),

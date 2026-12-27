@@ -48,7 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.stardust.app.core.status.StarStatusConfig
+import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
+import com.stardust.app.data.local.entity.StarEntity
+import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.focus.FocusAntiBurnIn
 import com.stardust.app.focus.FocusClockFormat
 import com.stardust.app.focus.FocusPhase
@@ -85,6 +89,12 @@ internal fun FocusHost(
     categories: List<CategoryEntity>,
     systemMode: StarfieldSystemMode,
     modifier: Modifier = Modifier,
+    stars: List<StarEntity> = emptyList(),
+    starRepository: StarRepository? = null,
+    clock: AppClock? = null,
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
+    motifIds: Set<String> = emptySet(),
+    onToggleMotif: ((String) -> Boolean)? = null,
 ) {
     val phase = state.phase
     val active = state.active
@@ -99,6 +109,16 @@ internal fun FocusHost(
         mutableLongStateOf(controller.nowElapsedMillis())
     }
     var dimmed by remember(active?.sessionId) { mutableStateOf(false) }
+    var inspectedStarId by remember(active?.sessionId, phase) { mutableStateOf<String?>(null) }
+    // Drop inspection if the star disappears while a snapshot refreshes.
+    LaunchedEffect(snapshot, inspectedStarId) {
+        if (inspectedStarId != null && snapshot.byId[inspectedStarId] == null) {
+            inspectedStarId = null
+        }
+    }
+    // Night-vision colour transitions freeze the OLED pixel shift for their
+    // 320ms (enter) / 240ms (leave) window, including any 45s tick inside it.
+    val shiftTransition = remember(active?.sessionId) { NightVisionShiftTransition() }
 
     // Re-check airplane / DND access after returning from system settings, and
     // reconcile any residual DND snapshot when the activity resumes.
@@ -108,14 +128,14 @@ internal fun FocusHost(
     }
 
     BackHandler(enabled = phase != FocusPhase.IDLE) {
-        when (phase) {
-            FocusPhase.SETUP -> controller.dismissSetup()
-            FocusPhase.PREFLIGHT -> controller.backToSetup()
-            FocusPhase.ACTIVE -> controller.requestEscapeConfirm()
-            FocusPhase.ESCAPE_CONFIRM -> controller.cancelEscapeConfirm()
-            FocusPhase.SUMMARY -> controller.dismissSummary()
-            FocusPhase.METEOR, FocusPhase.ENDING -> Unit
-            FocusPhase.IDLE -> Unit
+        when {
+            inspectedStarId != null -> inspectedStarId = null
+            phase == FocusPhase.SETUP -> controller.dismissSetup()
+            phase == FocusPhase.PREFLIGHT -> controller.backToSetup()
+            phase == FocusPhase.ACTIVE -> controller.requestEscapeConfirm()
+            phase == FocusPhase.ESCAPE_CONFIRM -> controller.cancelEscapeConfirm()
+            phase == FocusPhase.SUMMARY -> controller.dismissSummary()
+            else -> Unit
         }
     }
 
@@ -199,15 +219,27 @@ internal fun FocusHost(
         }
     }
 
-    val motionShift = remember(phase, active?.sessionId, motionEnabled, nowElapsed) {
+    val transitionStart = shiftTransition.startElapsedMillis
+    val transitionDuration = shiftTransition.durationMillis
+    val motionShift = remember(
+        phase,
+        active?.sessionId,
+        active?.nightVision,
+        motionEnabled,
+        nowElapsed,
+        transitionStart,
+        transitionDuration,
+    ) {
         if (
             (phase == FocusPhase.ACTIVE || phase == FocusPhase.ESCAPE_CONFIRM) &&
             active != null
         ) {
             val elapsed = active.elapsedMillis(nowElapsed).coerceAtLeast(0L)
-            FocusAntiBurnIn.shiftFor(
-                tick = elapsed / FocusAntiBurnIn.SHIFT_INTERVAL_MILLIS,
+            FocusAntiBurnIn.shiftForElapsed(
+                elapsedMillis = elapsed,
                 motionEnabled = motionEnabled,
+                transitionStartMillis = transitionStart,
+                transitionDurationMillis = transitionDuration,
             )
         } else {
             FocusShift(0f, 0f)
@@ -280,38 +312,63 @@ internal fun FocusHost(
                             }
                         }
                     },
+                    snapshot = snapshot,
+                    categories = categories,
+                    stars = stars,
+                    systemMode = systemMode,
+                    statusConfig = statusConfig,
+                    motifIds = motifIds,
+                    inspectedStarId = inspectedStarId,
+                    onInspectStar = { inspectedStarId = it },
                 )
             }
             FocusPhase.ACTIVE, FocusPhase.ESCAPE_CONFIRM -> {
                 if (active != null) {
-                    // S5 night vision is a full-page appearance: the countdown,
-                    // controls, sky and escape dialog all read the dark-red
-                    // palette while the session is active. Ending the session
-                    // drops this wrapper and restores the stored appearance.
-                    StardustTheme(nightVision = active.nightVision) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            FocusActiveScreen(
-                                active = active,
-                                snapshot = snapshot,
-                                categories = categories,
-                                systemMode = systemMode,
-                                dimmed = dimmed,
-                                nowElapsedMillis = nowElapsed,
-                                onToggleNightVision = controller::toggleNightVision,
-                                onRequestEscape = controller::requestEscapeConfirm,
-                                shift = motionShift,
+                    // Focus night vision only retunes the star-map spectrum.
+                    // Page chrome stays on the app's obsidian palette; no
+                    // full-page StardustTheme wrapper is mounted here.
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        FocusActiveScreen(
+                            active = active,
+                            snapshot = snapshot,
+                            categories = categories,
+                            systemMode = systemMode,
+                            dimmed = dimmed,
+                            nowElapsedMillis = nowElapsed,
+                            onToggleNightVision = {
+                                val elapsedNow = active.elapsedMillis(
+                                    controller.nowElapsedMillis(),
+                                ).coerceAtLeast(0L)
+                                val transitionMillis = (if (active.nightVision) {
+                                    StardustMotionSpec.NightVisionOut
+                                } else {
+                                    StardustMotionSpec.NightVision
+                                }).toLong()
+                                shiftTransition.start(elapsedNow, transitionMillis)
+                                controller.toggleNightVision()
+                            },
+                            onRequestEscape = controller::requestEscapeConfirm,
+                            shift = motionShift,
+                            stars = stars,
+                            statusConfig = statusConfig,
+                            motifIds = motifIds,
+                            inspectedStarId = inspectedStarId,
+                            onInspectStar = { nextId ->
+                                lastInteractionElapsed = controller.nowElapsedMillis()
+                                dimmed = false
+                                inspectedStarId = nextId
+                            },
+                        )
+                        if (phase == FocusPhase.ESCAPE_CONFIRM) {
+                            FocusEscapeConfirmOverlay(
+                                elapsedMillis = active.elapsedMillis(nowElapsed),
+                                onCancel = {
+                                    lastInteractionElapsed = controller.nowElapsedMillis()
+                                    controller.cancelEscapeConfirm()
+                                },
+                                onConfirm = { controller.confirmEndEarly() },
+                                confirming = false,
                             )
-                            if (phase == FocusPhase.ESCAPE_CONFIRM) {
-                                FocusEscapeConfirmOverlay(
-                                    elapsedMillis = active.elapsedMillis(nowElapsed),
-                                    onCancel = {
-                                        lastInteractionElapsed = controller.nowElapsedMillis()
-                                        controller.cancelEscapeConfirm()
-                                    },
-                                    onConfirm = { controller.confirmEndEarly() },
-                                    confirming = false,
-                                )
-                            }
                         }
                     }
                 }
@@ -442,10 +499,12 @@ private fun FocusEscapeConfirmOverlay(
 /**
  * Keeps system bars synchronized with the active palette. The palette is read
  * from [LocalStardustPalette] (ThemeSpec-derived) by default, so themed
- * presets and the full-page night-vision stage drive the bars too. Entering
- * night vision tints over [StardustMotionSpec.NightVision]; leaving it (or any
- * other palette change) uses [StardustMotionSpec.NightVisionOut]. Both ease
- * with the monotonic [StardustMotionSpec.NightFade], never a spring.
+ * presets drive the bars. Focus night vision never drives the system bars or
+ * the page palette — it only retunes star points and constellation links in
+ * [com.stardust.app.ui.starmap.StarMapCanvas]. Palette changes that do reach
+ * these bars use [StardustMotionSpec.NightVision] /
+ * [StardustMotionSpec.NightVisionOut], eased with the monotonic
+ * [StardustMotionSpec.NightFade], never a spring.
  * API 35+ ignores explicit bar colours under edge-to-edge, where transparent
  * bars already reveal the themed background.
  */
@@ -504,4 +563,21 @@ internal fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/**
+ * Per-session record of the night-vision colour transition. Kept outside
+ * Compose state so the once-per-second focus clock remains the only tick that
+ * advances the burn-in offset.
+ */
+private class NightVisionShiftTransition {
+    var startElapsedMillis: Long? = null
+        private set
+    var durationMillis: Long = 0L
+        private set
+
+    fun start(elapsedMillis: Long, durationMillis: Long) {
+        startElapsedMillis = elapsedMillis.coerceAtLeast(0L)
+        this.durationMillis = durationMillis.coerceAtLeast(0L)
+    }
 }

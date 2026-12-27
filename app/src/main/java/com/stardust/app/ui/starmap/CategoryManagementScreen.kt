@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -352,13 +351,16 @@ internal fun CategoryEditorDialog(
 ) {
     val colors = StardustTheme.colors
     var name by remember(initial?.id) { mutableStateOf(initial?.name ?: "") }
-    val initialColor = remember(initial?.id) {
+    val initialHex = remember(initial?.id) {
         initial?.colorHex?.let { CategoryRules.normalizeColorHex(it) }
             ?: CategoryRules.PRESET_COLORS.first()
     }
-    var colorHex by remember(initial?.id) { mutableStateOf(initialColor) }
+    var colorHex by remember(initial?.id) { mutableStateOf(initialHex) }
     var customHex by remember(initial?.id) {
-        mutableStateOf(if (initialColor in CategoryRules.PRESET_COLORS) "" else initialColor)
+        mutableStateOf(if (initialHex in CategoryRules.PRESET_COLORS) "" else initialHex)
+    }
+    var showCustomHex by remember(initial?.id) {
+        mutableStateOf(initialHex !in CategoryRules.PRESET_COLORS)
     }
     var error by remember(initial?.id) { mutableStateOf<String?>(null) }
 
@@ -380,7 +382,7 @@ internal fun CategoryEditorDialog(
                         color = colors.textPrimary,
                     )
                     InlineNote(
-                        "名称 1–${CategoryRules.MAX_NAME_LENGTH} 字；颜色从低饱和五色里选，或填 #RRGGBB。",
+                        "名称 1–${CategoryRules.MAX_NAME_LENGTH} 字；颜色从 ${CategoryRules.PRESET_COLORS.size} 种低饱和矿物色里选，也可展开自填 #RRGGBB。",
                         modifier = Modifier.padding(top = 4.dp),
                     )
 
@@ -437,71 +439,111 @@ internal fun CategoryEditorDialog(
                         )
                     }
 
-                    SectionLabel("色值 · 低饱和")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    SectionLabel("色值 · ${CategoryRules.PRESET_COLORS.size} 色矿物")
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        for (hex in CategoryRules.PRESET_COLORS) {
-                            val swatch = parseCategoryColorHex(hex) ?: colors.tickMuted
-                            val selected = colorHex == hex && customHex.isBlank()
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        width = if (selected) 1.5.dp else stardustHairline(),
-                                        color = if (selected) colors.textPrimary else colors.hairlineStrong,
-                                        shape = CircleShape,
-                                    )
-                                    .clickable(role = Role.RadioButton) {
-                                        colorHex = hex
-                                        customHex = ""
-                                        error = null
-                                    },
-                                contentAlignment = Alignment.Center,
+                        // Four columns keep every swatch a full 48dp touch target on a 360dp screen.
+                        for (row in CategoryRules.PRESET_COLORS.chunked(4)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(swatch),
-                                )
+                                for (hex in row) {
+                                    val swatch = parseCategoryColorHex(hex) ?: colors.tickMuted
+                                    val selected = colorHex == hex && customHex.isBlank()
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .border(
+                                                    width = if (selected) 1.5.dp else stardustHairline(),
+                                                    color = if (selected) colors.textPrimary else colors.hairlineStrong,
+                                                    shape = CircleShape,
+                                                )
+                                                .clickable(role = Role.RadioButton) {
+                                                    colorHex = hex
+                                                    customHex = ""
+                                                    error = null
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(swatch),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    SectionLabel("自定义色值（可选）")
-                    BasicTextField(
-                        value = customHex,
-                        onValueChange = { value ->
-                            customHex = value.take(9).uppercase()
-                            CategoryRules.normalizeColorHex(customHex)?.let { colorHex = it }
-                            error = null
-                        },
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(top = 4.dp)
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colors.backgroundTop.copy(alpha = 0.55f))
-                            .border(stardustHairline(), colors.hairline, RoundedCornerShape(8.dp))
-                            .padding(10.dp),
-                        textStyle = StardustType.numericMeta.copy(color = colors.textPrimary),
-                        cursorBrush = SolidColor(colors.textPrimary),
-                        singleLine = true,
-                        decorationBox = { inner ->
-                            if (customHex.isEmpty()) {
-                                Text(
-                                    text = "#A1B2C3",
-                                    style = StardustType.numericMeta,
-                                    color = colors.textMuted,
-                                )
-                            }
-                            inner()
-                        },
-                    )
+                            .clickable(role = Role.Button) { showCustomHex = !showCustomHex }
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "自定义色值",
+                            style = StardustType.numericMeta,
+                            color = colors.textSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = when {
+                                showCustomHex -> "收起"
+                                customHex.isNotBlank() -> "$customHex · 展开"
+                                else -> "展开"
+                            },
+                            style = StardustType.numericMeta,
+                            color = colors.textMuted,
+                        )
+                    }
+                    if (showCustomHex) {
+                        BasicTextField(
+                            value = customHex,
+                            onValueChange = { value ->
+                                customHex = value.take(9).uppercase()
+                                CategoryRules.normalizeColorHex(customHex)?.let { colorHex = it }
+                                error = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.backgroundTop.copy(alpha = 0.55f))
+                                .border(stardustHairline(), colors.hairline, RoundedCornerShape(8.dp))
+                                .padding(10.dp),
+                            textStyle = StardustType.numericMeta.copy(color = colors.textPrimary),
+                            cursorBrush = SolidColor(colors.textPrimary),
+                            singleLine = true,
+                            decorationBox = { inner ->
+                                if (customHex.isEmpty()) {
+                                    Text(
+                                        text = "#A1B2C3",
+                                        style = StardustType.numericMeta,
+                                        color = colors.textMuted,
+                                    )
+                                }
+                                inner()
+                            },
+                        )
+                    }
 
                     Row(
                         modifier = Modifier

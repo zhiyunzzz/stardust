@@ -68,7 +68,7 @@
         <service
             android:name=".entry.StardustTileService"
             android:exported="true"
-            android:icon="@drawable/ic_capture_entry"
+            android:icon="@drawable/ic_tile_capture"
             android:label="@string/tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

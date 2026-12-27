@@ -299,4 +299,224 @@ class StarTreeTransactionTest {
         assertEquals("other", stars.getById("other")?.id)
         assertEquals(1, stars.getById("other")?.version)
     }
+
+    @Test
+    fun moveAndPlaceStar_attachesAndPlacesAtomically_thenUndoIsForwardOnly() = runBlocking {
+        stars.create(id = "old-parent", content = "old parent", now = 100L)
+        stars.create(id = "target", content = "new parent", now = 100L)
+        stars.create(id = "moving", content = "move me", now = 100L, parentId = "old-parent")
+        val before = stars.getById("moving")!!
+        assertEquals(1, before.version)
+
+        val saved = stars.moveAndPlaceStar(
+            id = "moving",
+            newParentId = "target",
+            expectedVersion = before.version,
+            posX = 0.42,
+            posY = -0.37,
+            isManualPos = true,
+            now = 5000L,
+        )!!
+
+        // moveStar stamps parent/version, then updatePosition stamps the manual
+        // coordinates in the same transaction; both are forward-only bumps.
+        assertEquals("target", saved.parentId)
+        assertEquals(0.42, saved.posX, 0.0)
+        assertEquals(-0.37, saved.posY, 0.0)
+        assertTrue(saved.isManualPos)
+        assertEquals(3, saved.version)
+        assertEquals(5000L, saved.updatedAt)
+        assertEquals(5000L, saved.lastInteractedAt)
+        assertEquals(100L, saved.createdAt)
+        assertEquals("move me", saved.content)
+        assertEquals(emptyList<String>(), stars.getChildren("old-parent").map { it.id })
+        assertEquals(listOf("moving"), stars.getChildren("target").map { it.id })
+        assertEquals("the old parent is not rewritten", 1, stars.getById("old-parent")!!.version)
+        assertEquals("the new parent is not rewritten", 1, stars.getById("target")!!.version)
+
+        val undone = stars.moveAndPlaceStar(
+            id = "moving",
+            newParentId = before.parentId,
+            expectedVersion = null,
+            posX = before.posX,
+            posY = before.posY,
+            isManualPos = before.isManualPos,
+            now = 6000L,
+        )!!
+        assertEquals("old-parent", undone.parentId)
+        assertEquals(before.posX, undone.posX, 0.0)
+        assertEquals(before.posY, undone.posY, 0.0)
+        assertEquals(before.isManualPos, undone.isManualPos)
+        assertEquals("undo moves the version forward, never backward", 5, undone.version)
+        assertEquals(6000L, undone.updatedAt)
+        assertEquals(listOf("moving"), stars.getChildren("old-parent").map { it.id })
+        assertTrue(stars.getChildren("target").isEmpty())
+    }
+
+    @Test
+    fun moveAndPlaceStar_staleVersionMissingStarOrMissingParent_writesNothing() = runBlocking {
+        stars.create(id = "old-parent", content = "old parent", now = 100L)
+        stars.create(id = "target", content = "new parent", now = 100L)
+        stars.create(id = "moving", content = "move me", now = 100L, parentId = "old-parent")
+        val before = stars.getById("moving")!!
+
+        assertNull(
+            "a stale drag snapshot must not overwrite parent or position",
+            stars.moveAndPlaceStar("moving", "target", 99, 0.8, 0.9, true, 5000L),
+        )
+        assertEquals(before, stars.getById("moving"))
+        assertEquals(listOf("moving"), stars.getChildren("old-parent").map { it.id })
+        assertTrue(stars.getChildren("target").isEmpty())
+
+        assertNull(stars.moveAndPlaceStar("ghost", "target", null, 0.8, 0.9, true, 5001L))
+        assertNull(stars.getById("ghost"))
+
+        val missingParent = runCatching {
+            stars.moveAndPlaceStar("moving", "ghost", before.version, 0.8, 0.9, true, 5002L)
+        }.exceptionOrNull()
+        assertTrue("Expected StarNotFoundException but got $missingParent", missingParent is StarNotFoundException)
+        assertEquals(before, stars.getById("moving"))
+    }
+
+    @Test
+    fun moveAndPlaceStar_selfOrDescendantTarget_isRejectedBeforeParentOrPositionChanges() = runBlocking {
+        val ids = chain(3)
+        val before = stars.getById("n1")!!
+        val expectedChildren = stars.getChildren("n1").map { it.id to it.parentId }
+
+        val selfTarget = runCatching {
+            stars.moveAndPlaceStar("n1", "n1", before.version, 0.4, 0.5, true, 5000L)
+        }.exceptionOrNull()
+        assertTrue("Expected CycleDetectedException for self target, got $selfTarget", selfTarget is CycleDetectedException)
+        assertEquals(before, stars.getById("n1"))
+
+        val descendantTarget = runCatching {
+            stars.moveAndPlaceStar("n1", "n3", before.version, 0.4, 0.5, true, 5001L)
+        }.exceptionOrNull()
+        assertTrue("Expected CycleDetectedException for descendant target, got $descendantTarget", descendantTarget is CycleDetectedException)
+        assertEquals("cycle rejection must not leave a partial position write", before, stars.getById("n1"))
+        assertEquals(expectedChildren, stars.getChildren("n1").map { it.id to it.parentId })
+        assertEquals("n1", stars.getById("n2")!!.parentId)
+        assertEquals("n2", stars.getById("n3")!!.parentId)
+        assertEquals(ids.size, stars.getAll().size)
+    }
+
+    @Test
+    fun moveAndPlaceStar_positionWriteFailure_rollsBackTheParentChange() = runBlocking {
+        stars.create(id = "old-parent", content = "old parent", now = 100L)
+        stars.create(id = "target", content = "new parent", now = 100L)
+        stars.create(id = "moving", content = "move me", now = 100L, parentId = "old-parent")
+        val before = stars.getById("moving")!!
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER _abort_position_stamp BEFORE UPDATE OF pos_x ON stars " +
+                "WHEN OLD.id = 'moving' BEGIN SELECT RAISE(ABORT, 'injected position failure'); END",
+        )
+
+        val failure = runCatching {
+            stars.moveAndPlaceStar("moving", "target", before.version, 0.42, -0.37, true, 5000L)
+        }.exceptionOrNull()
+        val error: Throwable = failure ?: error("Expected the injected position failure to surface")
+        assertTrue(
+            "Expected injected message in $error",
+            generateSequence(error) { it.cause }.any { it.message?.contains("injected position failure") == true },
+        )
+
+        // The first UPDATE already re-parented the row inside the transaction;
+        // the failed second UPDATE must roll parent, position, manual flag,
+        // timestamps and version back together.
+        assertEquals(before, stars.getById("moving"))
+        assertEquals(listOf("moving"), stars.getChildren("old-parent").map { it.id })
+        assertTrue(stars.getChildren("target").isEmpty())
+    }
+
+    @Test
+    fun blankDrop_setPosition_preservesParentAndCanUndoCoordinates() = runBlocking {
+        stars.create(id = "parent", content = "parent", now = 100L)
+        stars.create(id = "other", content = "other", now = 100L)
+        stars.create(
+            id = "moving",
+            content = "move me",
+            now = 100L,
+            parentId = "parent",
+            posX = 0.15,
+            posY = -0.25,
+            isManualPos = false,
+        )
+        val before = stars.getById("moving")!!
+
+        val moved = stars.setPosition(
+            id = "moving",
+            posX = 0.42,
+            posY = -0.37,
+            isManualPos = true,
+            now = 5000L,
+        )!!
+
+        assertEquals("blank-space drop must not detach the star", "parent", moved.parentId)
+        assertEquals(0.42, moved.posX, 0.0)
+        assertEquals(-0.37, moved.posY, 0.0)
+        assertTrue(moved.isManualPos)
+        assertEquals(2, moved.version)
+        assertEquals(listOf("moving"), stars.getChildren("parent").map { it.id })
+        assertTrue(stars.getChildren("other").isEmpty())
+        assertEquals(1, stars.getById("parent")!!.version)
+        assertEquals(1, stars.getById("other")!!.version)
+
+        val undone = stars.setPosition(
+            id = "moving",
+            posX = before.posX,
+            posY = before.posY,
+            isManualPos = before.isManualPos,
+            now = 6000L,
+        )!!
+        assertEquals("parent", undone.parentId)
+        assertEquals(before.posX, undone.posX, 0.0)
+        assertEquals(before.posY, undone.posY, 0.0)
+        assertEquals(before.isManualPos, undone.isManualPos)
+        assertEquals(3, undone.version)
+    }
+
+    @Test
+    fun attachDrop_andUndo_areParentOnly_preservingCoordinatesAndManualFlag() = runBlocking {
+        stars.create(id = "old-parent", content = "old parent", now = 100L)
+        stars.create(id = "target", content = "target", now = 100L)
+        stars.create(
+            id = "moving",
+            content = "attach me",
+            now = 100L,
+            parentId = "old-parent",
+            posX = 0.31,
+            posY = -0.22,
+            isManualPos = true,
+        )
+        val before = stars.getById("moving")!!
+
+        val attached = stars.moveStar(
+            id = "moving",
+            newParentId = "target",
+            now = 5000L,
+            expectedVersion = before.version,
+        )!!
+        assertEquals("target", attached.parentId)
+        assertEquals("attach must not override the dragged star's coordinates", before.posX, attached.posX, 0.0)
+        assertEquals(before.posY, attached.posY, 0.0)
+        assertEquals(before.isManualPos, attached.isManualPos)
+        assertEquals(2, attached.version)
+        assertEquals(listOf("moving"), stars.getChildren("target").map { it.id })
+        assertTrue(stars.getChildren("old-parent").isEmpty())
+        assertEquals(1, stars.getById("target")!!.version)
+
+        val undone = stars.moveStar(
+            id = "moving",
+            newParentId = before.parentId,
+            now = 6000L,
+        )!!
+        assertEquals("old-parent", undone.parentId)
+        assertEquals(before.posX, undone.posX, 0.0)
+        assertEquals(before.posY, undone.posY, 0.0)
+        assertEquals(before.isManualPos, undone.isManualPos)
+        assertEquals(3, undone.version)
+        assertEquals(listOf("moving"), stars.getChildren("old-parent").map { it.id })
+        assertTrue(stars.getChildren("target").isEmpty())
+    }
 }

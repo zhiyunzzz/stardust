@@ -54,6 +54,7 @@ import com.stardust.app.core.capture.QuickCaptureRules
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
+import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.StarRepository
@@ -87,6 +88,7 @@ internal fun QuickCaptureSheet(
     onDismiss: () -> Unit,
     onSaved: (StarEntity) -> Unit,
     modifier: Modifier = Modifier,
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
 ) {
     val colors = StardustTheme.colors
     val scope = rememberCoroutineScope()
@@ -372,16 +374,17 @@ internal fun QuickCaptureSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    for (status in StarStatus.entries) {
+                    for (status in statusConfig.order) {
                         ChoiceChip(
-                            label = starStatusLabel(status),
+                            label = starStatusLabel(status, statusConfig),
                             selected = draft.status == status,
+                            dot = statusConfig.statusColor(status),
                             onClick = { applyDraft(draft.copy(status = status)) },
                         )
                     }
                 }
                 InlineNote(
-                    "默认原星；选择已落地时立即记录落地时间。",
+                    "默认${statusConfig.name(StarStatus.RAW)}；选择${statusConfig.name(StarStatus.LANDED)}时立即记录落地时间。",
                     modifier = Modifier.padding(top = 4.dp),
                 )
 

@@ -29,12 +29,14 @@ class StarMapSceneTest {
     private val day = 24L * 60 * 60 * 1000
     private val now = 10L * day
     private val blue = Color(0xFF8AB4C8)
-    // Deliberately passed unsorted: colour mapping uses DAO order (sortOrder),
-    // and the Room colorHex values are stale storage-only swatches.
+    private val customDaily = Color(0xFFC4977C)
+    // Deliberately passed unsorted: category resolution follows DAO order
+    // (sortOrder), uses a valid Room colorHex when present, and falls back to
+    // the active palette's minerals only for missing or malformed values.
     private val categories = listOf(
         CategoryEntity(id = "bad", name = "坏色值", colorHex = "not-a-colour", sortOrder = 2, createdAt = 3),
-        CategoryEntity(id = "dev", name = "项目开发", colorHex = "#123456", sortOrder = 1, createdAt = 2),
-        CategoryEntity(id = "daily", name = "日常", colorHex = "#FF00FF", sortOrder = 0, createdAt = 1),
+        CategoryEntity(id = "dev", name = "项目开发", colorHex = "#8AB4C8", sortOrder = 1, createdAt = 2),
+        CategoryEntity(id = "daily", name = "日常", colorHex = "#C4977C", sortOrder = 0, createdAt = 1),
     )
 
     @Test
@@ -54,13 +56,14 @@ class StarMapSceneTest {
     }
 
     @Test
-    fun categoryColorMap_followsPaletteMineralsInsteadOfRoomColorHex() {
+    fun categoryColorMap_usesValidRoomHex_andFallsBackToMineralsForMissingValues() {
         val map = categoryColorMap(categories, DeepSpacePalette)
         assertEquals(setOf("daily", "dev", "bad"), map.keys)
-        assertColorEquals(StarSpectrum.Daily, map.getValue("daily"))
-        assertColorEquals(StarSpectrum.Development, map.getValue("dev"))
+        assertColorEquals(customDaily, map.getValue("daily"))
+        assertColorEquals(blue, map.getValue("dev"))
         assertColorEquals(StarSpectrum.Writing, map.getValue("bad"))
-        // Neither the malformed nor the stale hex is consulted for star colour.
+        // Only the malformed value falls back; storage is never rewritten.
+        assertEquals("#C4977C", categories.single { it.id == "daily" }.colorHex)
         assertEquals("not-a-colour", categories.single { it.id == "bad" }.colorHex)
     }
 
@@ -77,7 +80,7 @@ class StarMapSceneTest {
     }
 
     @Test
-    fun buildStarMapScene_readsMineralsAndUncategorizedFromTheActivePalette() {
+    fun buildStarMapScene_paintsValidCategoryHex_andIgnoresThemeMineralsForIt() {
         val minerals = listOf(Color(0xFF202020), Color(0xFF406080), Color(0xFF806040))
         val custom = DeepSpacePalette.copy(
             starUncategorized = Color(0xFF334455),
@@ -94,9 +97,40 @@ class StarMapSceneTest {
         )
         val scene = buildStarMapScene(snapshot, categories, custom, densityPx = 1f)
         val byId = scene.stars.associateBy { it.node.id }
-        assertColorEquals(minerals[0], byId.getValue("d").color)
-        assertColorEquals(minerals[1], byId.getValue("v").color)
+        // Picker-valid hex values win over the palette; only the malformed
+        // category follows the active palette's minerals.
+        assertColorEquals(customDaily, byId.getValue("d").color)
+        assertColorEquals(blue, byId.getValue("v").color)
         assertColorEquals(minerals[2], byId.getValue("b").color)
+        assertColorEquals(custom.starUncategorized, byId.getValue("u").color)
+    }
+
+    @Test
+    fun buildStarMapScene_readsMineralsAndUncategorizedFromTheActivePaletteForMissingValues() {
+        val minerals = listOf(Color(0xFF202020), Color(0xFF406080), Color(0xFF806040))
+        val custom = DeepSpacePalette.copy(
+            starUncategorized = Color(0xFF334455),
+            starMinerals = minerals,
+        )
+        val missingColorCategories = listOf(
+            CategoryEntity(id = "third", name = "坏色值", colorHex = "not-a-colour", sortOrder = 2, createdAt = 3),
+            CategoryEntity(id = "second", name = "空白", colorHex = "", sortOrder = 1, createdAt = 2),
+            CategoryEntity(id = "first", name = "缺省", colorHex = "#GGGGGG", sortOrder = 0, createdAt = 1),
+        )
+        val snapshot = StarRenderSnapshot.build(
+            listOf(
+                star("a", x = 0f, y = 0f, category = "first"),
+                star("b", x = 10f, y = 0f, category = "second"),
+                star("c", x = 20f, y = 0f, category = "third"),
+                star("u", x = 30f, y = 0f),
+            ),
+            now,
+        )
+        val scene = buildStarMapScene(snapshot, missingColorCategories, custom, densityPx = 1f)
+        val byId = scene.stars.associateBy { it.node.id }
+        assertColorEquals(minerals[0], byId.getValue("a").color)
+        assertColorEquals(minerals[1], byId.getValue("b").color)
+        assertColorEquals(minerals[2], byId.getValue("c").color)
         assertColorEquals(custom.starUncategorized, byId.getValue("u").color)
     }
 

@@ -8,8 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,8 +53,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stardust.app.AppContainer
 import com.stardust.app.core.capture.QuickCaptureDraftStore
+import com.stardust.app.core.motif.StarMotifPreferences
+import com.stardust.app.core.status.StarStatusConfig
+import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.core.theme.StarfieldMath
+import com.stardust.app.data.StardustDataException
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.FocusSessionEntity
 import com.stardust.app.data.local.entity.StarEntity
@@ -77,14 +80,18 @@ import com.stardust.app.ui.focus.StardustSystemBars
 import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.list.StarExplorerScreen
 import com.stardust.app.ui.settings.StardustSettingsScreen
+import com.stardust.app.ui.settings.ThemeSettingsScreen
 import com.stardust.app.ui.timelapse.StarTimelapseScreen
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.motion.StardustHaptics
 import com.stardust.app.ui.theme.paletteFromThemeSpec
 import com.stardust.app.ui.theme.stardustHairline
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
 
 private const val TAG = "StardustStarMap"
@@ -118,6 +125,8 @@ fun StarMapRoute(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val focusState by container.focusController.state.collectAsStateWithLifecycle()
     val themeState by container.themeRepository.state.collectAsStateWithLifecycle()
+    val statusConfig by container.statusPreferences.config.collectAsStateWithLifecycle()
+    val motifIds by container.motifPreferences.motifIds.collectAsStateWithLifecycle()
     val themeSpec = themeState.spec
     val themeParams = remember(themeSpec) { themeSpec.starfieldParams() }
 
@@ -181,6 +190,10 @@ fun StarMapRoute(
             onFocus = { container.focusController.openSetup() },
             focusController = container.focusController,
             focusState = focusState,
+            statusPreferences = container.statusPreferences,
+            statusConfig = statusConfig,
+            motifPreferences = container.motifPreferences,
+            motifIds = motifIds,
         )
     }
 }
@@ -208,6 +221,10 @@ internal fun StarMapScreen(
     onFocus: () -> Unit = {},
     focusController: FocusSessionController? = null,
     focusState: FocusUiState? = null,
+    statusPreferences: StarStatusPreferences? = null,
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
+    motifPreferences: StarMotifPreferences? = null,
+    motifIds: Set<String> = emptySet(),
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -271,9 +288,11 @@ internal fun StarMapScreen(
     val currentViewportRect by rememberUpdatedState(viewportRect)
     val currentKeepVisiblePx by rememberUpdatedState(keepVisiblePx)
     val currentSnapshot by rememberUpdatedState(snapshot)
+    val currentStars by rememberUpdatedState(stars)
     val currentDensityPx by rememberUpdatedState(density.density)
 
     var selectedId by remember { mutableStateOf<String?>(null) }
+    var previewStarId by remember { mutableStateOf<String?>(null) }
     var detailStarId by remember { mutableStateOf<String?>(null) }
     var outlineRootId by remember { mutableStateOf<String?>(null) }
     var namingStarId by remember { mutableStateOf<String?>(null) }
@@ -286,8 +305,13 @@ internal fun StarMapScreen(
     var undoPosition by remember { mutableStateOf<StarPositionUndo?>(null) }
     var undoPositionLabel by remember { mutableStateOf("已移动星点") }
     var dragState by remember { mutableStateOf<StarDragState?>(null) }
+    var dragTarget by remember { mutableStateOf<StarDragTargetOverlay?>(null) }
+    var snapConfirmation by remember { mutableStateOf<StarSnapConfirmation?>(null) }
+    val snapSequence = remember { longArrayOf(0L) }
     var quickCaptureOpen by remember { mutableStateOf(false) }
     var categoryManagementOpen by remember { mutableStateOf(false) }
+    var statusManagementOpen by remember { mutableStateOf(false) }
+    var themeSettingsOpen by remember { mutableStateOf(false) }
     var debugBusy by remember { mutableStateOf(false) }
     var debugMessage by remember { mutableStateOf<String?>(null) }
     var blankPress by remember { mutableStateOf<BlankPressState?>(null) }
@@ -305,16 +329,29 @@ internal fun StarMapScreen(
     var developFlight by remember { mutableStateOf<StarMapDevelopFlight?>(null) }
     var lastFocusStartWallClock by remember { mutableStateOf<Long?>(null) }
 
-    val selectedBranchIds = remember(snapshot, selectedId) { snapshot.branchIdsFor(selectedId) }
+    val divergenceSelection = remember(snapshot, selectedId, motifIds) {
+        snapshot.divergenceIdsFor(selectedId, motifIds)
+    }
+    val selectedBranchIds = divergenceSelection.branchIds
+    val peerMotifIds = divergenceSelection.peerMotifIds
+    val previewStar = previewStarId?.let { id -> stars.firstOrNull { it.id == id } }
+    val previewNode = previewStar?.let { snapshot.byId[it.id] }
     val detailStar = detailStarId?.let { id -> stars.firstOrNull { it.id == id } }
     val detailNode = detailStar?.let { snapshot.byId[it.id] }
     val namingStar = namingStarId?.let { id -> stars.firstOrNull { it.id == id } }
     val deleteStar = deleteStarId?.let { id -> stars.firstOrNull { it.id == id } }
     val outlineRoot = outlineRootId?.let { snapshot.byId[it] }
 
-    LaunchedEffect(snapshot, selectedId) {
+    LaunchedEffect(snapshot, selectedId, previewStarId, detailStarId) {
         if (selectedId != null && snapshot.byId[selectedId] == null) {
             selectedId = null
+            previewStarId = null
+            detailStarId = null
+        }
+        if (previewStarId != null && snapshot.byId[previewStarId] == null) {
+            previewStarId = null
+        }
+        if (detailStarId != null && snapshot.byId[detailStarId] == null) {
             detailStarId = null
         }
     }
@@ -330,8 +367,9 @@ internal fun StarMapScreen(
     }
     BackHandler(
         enabled = !settingsOpen && !exportImportOpen && !explorerOpen && !timelapseOpen &&
-            outlineRootId == null && selectedId != null && detailStarId == null,
+            outlineRootId == null && (previewStarId != null || selectedId != null) && detailStarId == null,
     ) {
+        previewStarId = null
         selectedId = null
     }
 
@@ -464,7 +502,16 @@ internal fun StarMapScreen(
     }
 
     Box(modifier = modifier.fillMaxSize().stardustSkyBackground(colors)) {
-        if (categoryManagementOpen) {
+        if (themeSettingsOpen) {
+            ThemeSettingsScreen(
+                onBack = { themeSettingsOpen = false },
+            )
+        } else if (statusManagementOpen && statusPreferences != null) {
+            StarStatusManagementScreen(
+                preferences = statusPreferences,
+                onBack = { statusManagementOpen = false },
+            )
+        } else if (categoryManagementOpen) {
             CategoryManagementScreen(
                 categories = categories,
                 stars = stars,
@@ -485,7 +532,9 @@ internal fun StarMapScreen(
         } else if (settingsOpen) {
             StardustSettingsScreen(
                 onBack = { settingsOpen = false },
+                onOpenThemeSettings = { themeSettingsOpen = true },
                 onOpenCategories = { categoryManagementOpen = true },
+                onOpenStatuses = { statusManagementOpen = true },
                 onOpenExportImport = { exportImportOpen = true },
                 debugSeedCount = stars.count { it.isDebugSeed },
                 debugBusy = debugBusy,
@@ -555,6 +604,7 @@ internal fun StarMapScreen(
             StarExplorerScreen(
                 stars = stars,
                 categories = categories,
+                statusConfig = statusConfig,
                 onBack = { explorerOpen = false },
                 onOpenStar = { id ->
                     snapshot.nodes.firstOrNull { it.id == id }?.let { node ->
@@ -589,6 +639,7 @@ internal fun StarMapScreen(
             StarOutlineScreen(
                 snapshot = snapshot,
                 rootId = outlineRootId!!,
+                statusConfig = statusConfig,
                 onBack = {
                     detailStarId = outlineRootId
                     outlineRootId = null
@@ -628,12 +679,33 @@ internal fun StarMapScreen(
                         systemMode = systemMode,
                         selectedBranchIds = selectedBranchIds,
                         selectedStarId = selectedId,
+                        motifIds = motifIds,
+                        peerMotifIds = peerMotifIds,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
+                        dragTarget = dragTarget,
+                        snapConfirmation = snapConfirmation,
                         develop = developFlight,
                         ambientNanos = ambientNanos,
+                        statusColors = remember(statusConfig) {
+                            statusConfig.order.associateWith { statusConfig.statusColor(it) }
+                        },
+                        statusIcons = remember(statusConfig) {
+                            statusConfig.order.associateWith { statusConfig.icon(it) }
+                        },
+                        customStarVisuals = remember(statusConfig) {
+                            buildMap {
+                                for ((starId, customId) in statusConfig.starCustomStatus) {
+                                    val custom = statusConfig.customStatusById(customId) ?: continue
+                                    val color = parseCategoryColorHex(custom.colorHex)
+                                        ?: statusConfig.statusColor(custom.baseStatus)
+                                    put(starId, color to custom.icon)
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
+                            .testTag("star-map-canvas")
                             .pointerInput(Unit) {
                                 detectTransformGestures { centroid, pan, zoom, _ ->
                                     userViewport.value = StarMapViewportPolicy.transform(
@@ -649,90 +721,554 @@ internal fun StarMapScreen(
                                 }
                             }
                             .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = { tap ->
-                                        val hit = currentSnapshot.hitTestStar(
-                                            screenPoint = tap,
-                                            viewport = currentViewportState.value,
-                                            densityPx = currentDensityPx,
-                                        )
-                                        if (hit != null) {
-                                            selectedId = hit
-                                            detailStarId = hit
+                                coroutineScope {
+                                    val tapTimeoutMillis = viewConfiguration
+                                        .doubleTapTimeoutMillis
+                                        .coerceAtLeast(0L)
+                                    val tapArbiter = StarTapArbiter(
+                                        timeoutMillis = tapTimeoutMillis,
+                                        slopPx = viewConfiguration.touchSlop,
+                                    )
+                                    var pendingTapTimer: Job? = null
+
+                                    fun cancelPendingTapTimer() {
+                                        pendingTapTimer?.cancel()
+                                        pendingTapTimer = null
+                                    }
+
+                                    fun dispatchSingleTap(tap: StarTapArbiter.PendingTap) {
+                                        if (tap.hitStarId != null) {
+                                            selectedId = tap.hitStarId
+                                            previewStarId = tap.hitStarId
+                                            detailStarId = null
                                         } else {
                                             selectedId = null
+                                            previewStarId = null
                                             detailStarId = null
                                         }
-                                    },
-                                    onDoubleTap = {
-                                        userViewport.value = null
-                                        selectedId = null
-                                        detailStarId = null
-                                    },
-                                )
-                            }
-                            .pointerInput(Unit) {
-                                var startWorld = Offset.Zero
-                                var accumulated = Offset.Zero
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { start ->
-                                        val hit = currentSnapshot.hitTestStar(
-                                            screenPoint = start,
-                                            viewport = currentViewportState.value,
-                                            densityPx = currentDensityPx,
-                                        )
-                                        val node = hit?.let { currentSnapshot.byId[it] }
-                                        if (node != null) {
-                                            startWorld = Offset(
-                                                node.posX * currentDensityPx,
-                                                node.posY * currentDensityPx,
-                                            )
-                                            accumulated = Offset.Zero
-                                            haptic.performHapticFeedback(StardustHaptics.tick())
-                                            dragState = StarDragState(node.id, startWorld, false)
+                                    }
+
+                                    // A clean first UP never opens detail or changes
+                                    // selection immediately. Its single action matures
+                                    // only if the platform double-tap window expires
+                                    // without a second DOWN claiming the pair.
+                                    fun schedulePendingTap(tap: StarTapArbiter.PendingTap) {
+                                        cancelPendingTapTimer()
+                                        pendingTapTimer = launch {
+                                            var fired = false
+                                            while (!fired) {
+                                                val current = tapArbiter.pendingTap
+                                                if (current == null || current.token != tap.token) {
+                                                    break
+                                                }
+                                                val remaining = current.upUptimeMillis +
+                                                    tapTimeoutMillis - SystemClock.uptimeMillis()
+                                                if (remaining > 0L) {
+                                                    // Event uptime and Compose's clock share
+                                                    // the uptime base; an early wake simply
+                                                    // waits the remaining milliseconds.
+                                                    delay(remaining)
+                                                    continue
+                                                }
+                                                fired = tapArbiter.onTimeout(
+                                                    token = tap.token,
+                                                    nowUptimeMillis = SystemClock.uptimeMillis(),
+                                                ) != null
+                                            }
+                                            pendingTapTimer = null
+                                            if (fired) dispatchSingleTap(tap)
                                         }
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        val current = dragState ?: return@detectDragGesturesAfterLongPress
-                                        change.consume()
-                                        accumulated += StarMapViewportPolicy.dragWorldDelta(
-                                            screenDelta = dragAmount,
-                                            scale = currentViewportState.value.scale,
-                                        )
-                                        dragState = current.copy(
-                                            currentWorld = startWorld + accumulated,
-                                            moved = true,
-                                        )
-                                    },
-                                    onDragEnd = {
-                                        val finished = dragState
+                                    }
+
+                                    // Drift, pan, multi-touch, cancellation, a held-still
+                                    // release and drag acquisition all discard both a
+                                    // pending single and a second-tap candidate.
+                                    fun clearTapState() {
+                                        cancelPendingTapTimer()
+                                        tapArbiter.reset()
+                                    }
+
+                                    // A second DOWN inside the window cancels the first
+                                    // single. Only this second gesture's clean UP may
+                                    // reset the viewport; a drag never reaches here.
+                                    fun settleTap(
+                                        hitAtUp: String?,
+                                        upPosition: Offset,
+                                        upUptimeMillis: Long,
+                                    ) {
+                                        when (
+                                            val outcome = tapArbiter.onTapUp(
+                                                hitStarId = hitAtUp,
+                                                upPosition = upPosition,
+                                                upUptimeMillis = upUptimeMillis,
+                                            )
+                                        ) {
+                                            StarTapArbiter.TapUpResolution.DoubleTap -> {
+                                                cancelPendingTapTimer()
+                                                userViewport.value = null
+                                                selectedId = null
+                                                previewStarId = null
+                                                detailStarId = null
+                                            }
+                                            is StarTapArbiter.TapUpResolution.PendingSingle -> {
+                                                schedulePendingTap(outcome.tap)
+                                            }
+                                        }
+                                    }
+
+                                    fun clearDragUi() {
                                         dragState = null
-                                        if (finished != null && finished.moved) {
-                                            val node = currentSnapshot.byId[finished.starId]
-                                            if (node != null) {
-                                                undoDelete = null
-                                                undoPosition = StarPositionUndo(
-                                                    starId = finished.starId,
-                                                    previousPosX = node.posX.toDouble(),
-                                                    previousPosY = node.posY.toDouble(),
-                                                    wasManual = node.isManualPos,
-                                                )
-                                                undoPositionLabel = "已移动星点"
-                                                val world = finished.currentWorld
-                                                scope.launch {
+                                        dragTarget = null
+                                    }
+
+                                // Persist only after release. Until then the Room
+                                // snapshot and every unrelated node stay untouched.
+                                fun finishDrop(
+                                    finished: StarDragState,
+                                    resolution: StarDragPolicy.SnapResolution,
+                                    node: StarRenderNode,
+                                    versionAtStart: Int,
+                                    densityAtStart: Float,
+                                ) {
+                                    clearDragUi()
+                                    val outcome = StarDragPolicy.dropOutcome(finished.moved, resolution)
+                                    when (outcome) {
+                                        StarDragPolicy.DropOutcome.Cancel -> return
+                                        StarDragPolicy.DropOutcome.Reject -> {
+                                            haptic.performHapticFeedback(StardustHaptics.reject())
+                                            return
+                                        }
+                                        StarDragPolicy.DropOutcome.Move,
+                                        StarDragPolicy.DropOutcome.Attach -> Unit
+                                    }
+                                    val anchor = (resolution as? StarDragPolicy.SnapResolution.Valid)?.anchor
+                                    if (outcome == StarDragPolicy.DropOutcome.Attach && anchor == null) return
+                                    val previousParentId = node.parentId
+                                    val previousPosX = node.posX.toDouble()
+                                    val previousPosY = node.posY.toDouble()
+                                    val wasManual = node.isManualPos
+                                    val dropPosX = (finished.currentWorld.x / densityAtStart).toDouble()
+                                    val dropPosY = (finished.currentWorld.y / densityAtStart).toDouble()
+                                    scope.launch {
+                                        val saved = try {
+                                            when (outcome) {
+                                                // Blank-space release is a pure
+                                                // move: the parent link survives.
+                                                StarDragPolicy.DropOutcome.Move ->
                                                     starRepository.setPosition(
-                                                        finished.starId,
-                                                        (world.x / currentDensityPx).toDouble(),
-                                                        (world.y / currentDensityPx).toDouble(),
+                                                        id = finished.starId,
+                                                        posX = dropPosX,
+                                                        posY = dropPosY,
                                                         isManualPos = true,
                                                         now = clock.nowMillis(),
                                                     )
+                                                // Dropping onto a star changes only
+                                                // the parent. The lifted glyph no
+                                                // longer writes manual coordinates.
+                                                StarDragPolicy.DropOutcome.Attach ->
+                                                    starRepository.moveStar(
+                                                        id = finished.starId,
+                                                        newParentId = anchor?.id ?: previousParentId,
+                                                        now = clock.nowMillis(),
+                                                        expectedVersion = versionAtStart,
+                                                    )
+                                            }
+                                        } catch (_: StardustDataException) {
+                                            null
+                                        }
+                                        if (saved == null) {
+                                            // Stale version or a vanished star:
+                                            // no local echo was painted, so only
+                                            // the light reject signal is needed.
+                                            haptic.performHapticFeedback(StardustHaptics.reject())
+                                        } else {
+                                            undoDelete = null
+                                            undoPosition = StarPositionUndo(
+                                                starId = finished.starId,
+                                                previousPosX = previousPosX,
+                                                previousPosY = previousPosY,
+                                                wasManual = wasManual,
+                                                previousParentId = previousParentId,
+                                                restoreParent = outcome == StarDragPolicy.DropOutcome.Attach,
+                                            )
+                                            undoPositionLabel = if (outcome == StarDragPolicy.DropOutcome.Attach) {
+                                                "已挂载星点"
+                                            } else {
+                                                "已移动星点"
+                                            }
+                                            if (outcome == StarDragPolicy.DropOutcome.Attach && anchor != null) {
+                                                snapSequence[0] += 1L
+                                                snapConfirmation = StarSnapConfirmation(
+                                                    world = anchor.world,
+                                                    radiusPx = StarDragPolicy.snapRadiusPx(
+                                                        anchor = anchor,
+                                                        active = false,
+                                                        densityPx = densityAtStart,
+                                                    ),
+                                                    token = snapSequence[0],
+                                                )
+                                            }
+                                            haptic.performHapticFeedback(StardustHaptics.confirm())
+                                        }
+                                    }
+                                }
+
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    if (currentEvent.changes.count { it.pressed } != 1) {
+                                        clearTapState()
+                                        return@awaitEachGesture
+                                    }
+                                    // A second DOWN inside the double-tap window
+                                    // claims the pending single before any dwell or
+                                    // detail work. Too-late or too-far DOWNs flush the
+                                    // earlier tap once and start this gesture fresh.
+                                    val downResolution = tapArbiter.onDown(
+                                        position = down.position,
+                                        uptimeMillis = down.uptimeMillis,
+                                    )
+                                    cancelPendingTapTimer()
+                                    if (
+                                        downResolution is
+                                        StarTapArbiter.DownResolution.PreviousSingle
+                                    ) {
+                                        dispatchSingleTap(downResolution.tap)
+                                    }
+                                    val origin = down.position
+                                    val densityAtStart = currentDensityPx
+                                    val viewportAtStart = currentViewportState.value
+                                    val snapshotAtStart = currentSnapshot
+                                    val hit = snapshotAtStart.hitTestStar(
+                                        screenPoint = origin,
+                                        viewport = viewportAtStart,
+                                        densityPx = densityAtStart,
+                                    )
+                                    val node = hit?.let { snapshotAtStart.byId[it] }
+                                    val versionAtStart = node?.let { candidate ->
+                                        currentStars.firstOrNull { it.id == candidate.id }?.version
+                                    }
+
+                                    // Single arbitration: a tap, a double tap, or a
+                                    // held lift is resolved here. The transform detector
+                                    // may already have consumed `down` on Main, so dwell
+                                    // deliberately ignores `isConsumed` while still down.
+                                    var acquired = false
+                                    var lastChange = down
+                                    var heldUntil = down.uptimeMillis
+                                    while (!acquired) {
+                                        val held = (heldUntil - down.uptimeMillis).coerceAtLeast(0L)
+                                        val remaining = StarDragPolicy.DWELL_MS - held
+                                        if (remaining <= 0L) {
+                                            acquired = StarDragPolicy.withinDwellDrift(
+                                                start = origin,
+                                                current = lastChange.position,
+                                                densityPx = densityAtStart,
+                                            ) && StarDragPolicy.dwellSatisfied(
+                                                heldMillis = held,
+                                                start = origin,
+                                                current = lastChange.position,
+                                                densityPx = densityAtStart,
+                                            )
+                                            break
+                                        }
+                                        val event = withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                                        if (event == null) {
+                                            // Nothing moved: the timeout itself is the
+                                            // elapsed-time source. `currentEvent` is
+                                            // still the consumed down event, which must
+                                            // not veto a motionless hold.
+                                            if (currentEvent.changes.count { it.pressed } != 1) {
+                                                clearTapState()
+                                                return@awaitEachGesture
+                                            }
+                                            val stillDown = currentEvent.changes.firstOrNull {
+                                                it.id == down.id
+                                            }
+                                            if (stillDown == null || !stillDown.pressed) {
+                                                clearTapState()
+                                                return@awaitEachGesture
+                                            }
+                                            if (!StarDragPolicy.withinDwellDrift(
+                                                    start = origin,
+                                                    current = stillDown.position,
+                                                    densityPx = densityAtStart,
+                                                )
+                                            ) {
+                                                clearTapState()
+                                                return@awaitEachGesture
+                                            }
+                                            lastChange = stillDown
+                                            heldUntil = SystemClock.uptimeMillis()
+                                            acquired = StarDragPolicy.dwellSatisfied(
+                                                heldMillis = heldUntil - down.uptimeMillis,
+                                                start = origin,
+                                                current = stillDown.position,
+                                                densityPx = densityAtStart,
+                                            )
+                                            continue
+                                        }
+                                        if (event.changes.any { it.id != down.id && it.pressed }) {
+                                            clearTapState()
+                                            return@awaitEachGesture
+                                        }
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null) {
+                                            clearTapState()
+                                            return@awaitEachGesture
+                                        }
+                                        lastChange = change
+                                        if (!change.pressed) {
+                                            // A lift before the dwell deadline is only
+                                            // a tap candidate if it never drifted and
+                                            // was not cancelled or already consumed.
+                                            val platformEvent = event.motionEvent
+                                            val cancelled = change.isConsumed ||
+                                                StarDragPolicy.isCancelEvent(
+                                                    hasPlatformEvent = platformEvent != null,
+                                                    actionMasked = platformEvent?.actionMasked,
+                                                )
+                                            val withinDrift = StarDragPolicy.withinDwellDrift(
+                                                start = origin,
+                                                current = change.position,
+                                                densityPx = densityAtStart,
+                                            )
+                                            val heldOnLift = StarDragPolicy.dwellSatisfied(
+                                                heldMillis = (change.uptimeMillis - down.uptimeMillis)
+                                                    .coerceAtLeast(0L),
+                                                start = origin,
+                                                current = change.position,
+                                                densityPx = densityAtStart,
+                                            )
+                                            if (!cancelled && withinDrift && !heldOnLift) {
+                                                val hitAtUp = snapshotAtStart.hitTestStar(
+                                                    screenPoint = change.position,
+                                                    viewport = viewportAtStart,
+                                                    densityPx = densityAtStart,
+                                                )
+                                                settleTap(
+                                                    hitAtUp = hitAtUp,
+                                                    upPosition = change.position,
+                                                    upUptimeMillis = change.uptimeMillis,
+                                                )
+                                                change.consume()
+                                            } else {
+                                                // If the UP arrived right at/after DWELL_MS
+                                                // before the timeout woke up, resolve it as
+                                                // a stationary long-press (open edit card)
+                                                // when clean and on a star.
+                                                clearTapState()
+                                                if (heldOnLift) {
+                                                    if (node != null && withinDrift &&
+                                                        StarDragPolicy.resolveHeldReleaseOutcome(
+                                                            moved = false,
+                                                            cancelled = cancelled,
+                                                            resolution = StarDragPolicy.SnapResolution.None,
+                                                        ) == StarDragPolicy.HeldReleaseOutcome.OpenEdit
+                                                    ) {
+                                                        selectedId = node.id
+                                                        previewStarId = null
+                                                        detailStarId = node.id
+                                                        haptic.performHapticFeedback(StardustHaptics.tick())
+                                                    }
+                                                    change.consume()
                                                 }
                                             }
+                                            return@awaitEachGesture
                                         }
-                                    },
-                                    onDragCancel = { dragState = null },
-                                )
+                                        if (change.isConsumed) {
+                                            clearTapState()
+                                            return@awaitEachGesture
+                                        }
+                                        // Crossing 6dp before 350ms yields to pan,
+                                        // even if the finger later comes back.
+                                        if (!StarDragPolicy.withinDwellDrift(
+                                                start = origin,
+                                                current = change.position,
+                                                densityPx = densityAtStart,
+                                            )
+                                        ) {
+                                            clearTapState()
+                                            return@awaitEachGesture
+                                        }
+                                        heldUntil = change.uptimeMillis
+                                        if (StarDragPolicy.dwellSatisfied(
+                                                heldMillis = heldUntil - down.uptimeMillis,
+                                                start = origin,
+                                                current = change.position,
+                                                densityPx = densityAtStart,
+                                            )
+                                        ) {
+                                            acquired = true
+                                        }
+                                    }
+                                    if (!acquired || node == null || versionAtStart == null) {
+                                        clearTapState()
+                                        return@awaitEachGesture
+                                    }
+                                    // The gesture is now a held drag-ready lift;
+                                    // dismiss any pending tap or preview card so
+                                    // dragging and editing never overlap.
+                                    clearTapState()
+                                    previewStarId = null
+
+                                    val startWorld = Offset(
+                                        node.posX * densityAtStart,
+                                        node.posY * densityAtStart,
+                                    )
+                                    // One small O(n) capture per successful hold. No
+                                    // snapshot rebuild, relayout, or per-frame
+                                    // allocation of these maps while the finger moves.
+                                    val anchors = snapshotAtStart.nodes.map { candidate ->
+                                        StarDragPolicy.SnapAnchor(
+                                            id = candidate.id,
+                                            world = Offset(
+                                                candidate.posX * densityAtStart,
+                                                candidate.posY * densityAtStart,
+                                            ),
+                                            effectiveRadiusDp = candidate.effectiveRadiusDp,
+                                        )
+                                    }
+                                    val descendantIds = StarDragPolicy.descendantIdsOf(
+                                        rootId = node.id,
+                                        parentById = snapshotAtStart.nodes.associate { it.id to it.parentId },
+                                    )
+
+                                    var accumulated = Offset.Zero
+                                    var currentWorld = startWorld
+                                    var moved = false
+                                    var lastScreen = lastChange.position
+                                    var resolution: StarDragPolicy.SnapResolution =
+                                        StarDragPolicy.SnapResolution.None
+                                    clearDragUi()
+                                    dragState = StarDragState(node.id, currentWorld, false)
+                                    haptic.performHapticFeedback(StardustHaptics.tick())
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                            if (change == null ||
+                                                event.changes.any { it.id != down.id && it.pressed }
+                                            ) {
+                                                clearTapState()
+                                                clearDragUi()
+                                                return@awaitEachGesture
+                                            }
+                                            if (!change.pressed) {
+                                                // A platform ACTION_CANCEL or a
+                                                // Compose synthetic reset (no
+                                                // MotionEvent) must never commit.
+                                                val platformEvent = event.motionEvent
+                                                val cancelled = change.isConsumed ||
+                                                    StarDragPolicy.isCancelEvent(
+                                                        hasPlatformEvent = platformEvent != null,
+                                                        actionMasked = platformEvent?.actionMasked,
+                                                    )
+                                                if (cancelled) {
+                                                    clearDragUi()
+                                                } else {
+                                                    when (
+                                                        StarDragPolicy.resolveHeldReleaseOutcome(
+                                                            moved = moved,
+                                                            cancelled = false,
+                                                            resolution = resolution,
+                                                        )
+                                                    ) {
+                                                        StarDragPolicy.HeldReleaseOutcome.Discard -> clearDragUi()
+                                                        StarDragPolicy.HeldReleaseOutcome.OpenEdit -> {
+                                                            clearDragUi()
+                                                            selectedId = node.id
+                                                            previewStarId = null
+                                                            detailStarId = node.id
+                                                            haptic.performHapticFeedback(StardustHaptics.tick())
+                                                        }
+                                                        is StarDragPolicy.HeldReleaseOutcome.Drop -> finishDrop(
+                                                            finished = StarDragState(
+                                                                starId = node.id,
+                                                                currentWorld = currentWorld,
+                                                                moved = moved,
+                                                            ),
+                                                            resolution = resolution,
+                                                            node = node,
+                                                            versionAtStart = versionAtStart,
+                                                            densityAtStart = densityAtStart,
+                                                        )
+                                                    }
+                                                }
+                                                // The single gesture arbiter owns this
+                                                // up: consuming it prevents any later
+                                                // observer from turning drop into tap.
+                                                change.consume()
+                                                return@awaitEachGesture
+                                            }
+                                            if (change.isConsumed) {
+                                                clearTapState()
+                                                clearDragUi()
+                                                return@awaitEachGesture
+                                            }
+                                            val screenDelta = change.position - lastScreen
+                                            lastScreen = change.position
+                                            accumulated += StarMapViewportPolicy.dragWorldDelta(
+                                                screenDelta = screenDelta,
+                                                scale = currentViewportState.value.scale,
+                                            )
+                                            currentWorld = startWorld + accumulated
+                                            moved = StarDragPolicy.hasMoved(
+                                                worldDistancePx = (currentWorld - startWorld).getDistance(),
+                                                densityPx = densityAtStart,
+                                                viewportScale = currentViewportState.value.scale,
+                                            )
+                                            if (moved) {
+                                                resolution = StarDragPolicy.resolveTarget(
+                                                    draggedId = node.id,
+                                                    draggedWorld = currentWorld,
+                                                    anchors = anchors,
+                                                    descendantIds = descendantIds,
+                                                    activeTargetId = StarDragPolicy.targetId(resolution),
+                                                    densityPx = densityAtStart,
+                                                )
+                                                dragTarget = when (val resolved = resolution) {
+                                                    StarDragPolicy.SnapResolution.None -> null
+                                                    is StarDragPolicy.SnapResolution.Valid -> {
+                                                        StarDragTargetOverlay(
+                                                            targetId = resolved.anchor.id,
+                                                            world = resolved.anchor.world,
+                                                            radiusPx = StarDragPolicy.snapRadiusPx(
+                                                                anchor = resolved.anchor,
+                                                                active = false,
+                                                                densityPx = densityAtStart,
+                                                            ),
+                                                            valid = true,
+                                                        )
+                                                    }
+                                                    is StarDragPolicy.SnapResolution.Invalid -> {
+                                                        StarDragTargetOverlay(
+                                                            targetId = resolved.anchor.id,
+                                                            world = resolved.anchor.world,
+                                                            radiusPx = StarDragPolicy.snapRadiusPx(
+                                                                anchor = resolved.anchor,
+                                                                active = false,
+                                                                densityPx = densityAtStart,
+                                                            ),
+                                                            valid = false,
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                resolution = StarDragPolicy.SnapResolution.None
+                                                dragTarget = null
+                                            }
+                                            dragState = StarDragState(
+                                                starId = node.id,
+                                                currentWorld = currentWorld,
+                                                moved = moved,
+                                            )
+                                            change.consume()
+                                        }
+                                    } finally {
+                                        if (dragState?.starId == node.id) clearDragUi()
+                                    }
+                                }
+                                }
                             }
                             .pointerInput(Unit) {
                                 // Passive observer on the same node as the S8a
@@ -1013,13 +1549,33 @@ internal fun StarMapScreen(
                                 } else if (pendingPosition != null) {
                                     undoPosition = null
                                     scope.launch {
-                                        starRepository.setPosition(
-                                            id = pendingPosition.starId,
-                                            posX = pendingPosition.previousPosX,
-                                            posY = pendingPosition.previousPosY,
-                                            isManualPos = pendingPosition.wasManual,
-                                            now = clock.nowMillis(),
-                                        )
+                                        val now = clock.nowMillis()
+                                        val restoredTask = if (pendingPosition.restoreParent) {
+                                            try {
+                                                // An attach only changed the parent,
+                                                // so undo is also parent-only. A
+                                                // vanished old parent rejects cleanly
+                                                // instead of stamping new coordinates.
+                                                starRepository.moveStar(
+                                                    id = pendingPosition.starId,
+                                                    newParentId = pendingPosition.previousParentId,
+                                                    now = now,
+                                                ) != null
+                                            } catch (_: StardustDataException) {
+                                                false
+                                            }
+                                        } else {
+                                            starRepository.setPosition(
+                                                id = pendingPosition.starId,
+                                                posX = pendingPosition.previousPosX,
+                                                posY = pendingPosition.previousPosY,
+                                                isManualPos = pendingPosition.wasManual,
+                                                now = now,
+                                            ) != null
+                                        }
+                                        if (!restoredTask) {
+                                            haptic.performHapticFeedback(StardustHaptics.reject())
+                                        }
                                     }
                                 }
                             },
@@ -1033,14 +1589,51 @@ internal fun StarMapScreen(
                 }
             }
 
+            if (previewStar != null && previewNode != null &&
+                detailStarId == null && dragState == null
+            ) {
+                StarPreviewCard(
+                    node = previewNode,
+                    content = previewStar.content,
+                    statusConfig = statusConfig,
+                    isMotif = previewStar.id in motifIds,
+                    onDismiss = {
+                        previewStarId = null
+                        selectedId = null
+                    },
+                    onEdit = {
+                        previewStarId = null
+                        detailStarId = previewStar.id
+                    },
+                    motionEnabled = systemMode.motionEnabled,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 108.dp),
+                )
+            }
+
             if (detailStar != null && detailNode != null) {
                 StarDetailDialog(
                     star = detailStar,
                     node = detailNode,
                     snapshot = snapshot,
                     categories = categories,
+                    statusConfig = statusConfig,
+                    motifIds = motifIds,
+                    onToggleMotif = motifPreferences?.let { prefs -> { id -> prefs.toggle(id) } },
+                    onSelectStar = { nextId ->
+                        selectedId = nextId
+                        previewStarId = null
+                        detailStarId = nextId
+                    },
+                    onSelectCustomStatus = statusPreferences?.let { prefs ->
+                        { starId, customId -> prefs.assignCustomStatus(starId, customId) }
+                    },
                     starRepository = starRepository,
                     clock = clock,
+                    motionEnabled = systemMode.motionEnabled,
                     onDismiss = {
                         detailStarId = null
                         selectedId = null
@@ -1132,6 +1725,7 @@ internal fun StarMapScreen(
                     starRepository = starRepository,
                     categoryRepository = categoryRepository,
                     clock = clock,
+                    statusConfig = statusConfig,
                     onDismiss = { quickCaptureOpen = false },
                     onSaved = { star ->
                         quickCaptureOpen = false
@@ -1156,6 +1750,9 @@ internal fun StarMapScreen(
                     snapshot = snapshot,
                     categories = categories,
                     systemMode = systemMode,
+                    stars = stars,
+                    statusConfig = statusConfig,
+                    motifIds = motifIds,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

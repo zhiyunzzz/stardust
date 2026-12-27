@@ -36,6 +36,12 @@ data class StardustPalette(
     val link: Color = StarSpectrum.Uncategorized,
     val starUncategorized: Color = StarSpectrum.Uncategorized,
     val starMinerals: List<Color> = StarSpectrum.categoryColors,
+    /**
+     * Progress (0..1) of stored category colours through the night-vision
+     * curve. Only mid-transition palettes set a value in (0, 1); full night
+     * palettes keep [isNightVision] true so the final mapping happens once.
+     */
+    val starNightBlend: Float = 0f,
 )
 
 /** Default Deep Space palette. */
@@ -88,6 +94,7 @@ val NightVisionPalette = StardustPalette(
     dangerMuted = Color(0xFFA84440),
     dangerText = Color(0xFFCC625D),
     dangerSurface = Color(0x1FA84440), // rgba(168,68,64,0.12)
+    starNightBlend = 1f,
 )
 
 /**

@@ -7,13 +7,28 @@ import java.util.Locale
 object CategoryRules {
     const val MAX_NAME_LENGTH = 20
 
-    /** Restrained mineral swatches from DESIGN_SYSTEM §2.3 (no neon). */
+    /**
+     * Twelve restrained mineral swatches in a readable 4-column × 3-row grid:
+     * each row sweeps hue left-to-right, while each column darkens top-to-bottom.
+     * Row one is the lightest band, row three the deepest. Values are unchanged;
+     * all stay low-saturation, with no neon or signal red.
+     */
     val PRESET_COLORS = listOf(
+        // Light band: gold → sky → lavender → rose.
         "#DFC088",
         "#8AB4C8",
         "#A699C2",
         "#C6888A",
+        // Middle band: terracotta → sand → sage → mauve.
+        "#C4977C",
+        "#B7A78D",
         "#8BAEA2",
+        "#B090A6",
+        // Deep band: taupe → olive → teal → steel blue.
+        "#938A87",
+        "#9AA57F",
+        "#79A0A8",
+        "#7E93B3",
     )
 
     fun normalizeName(input: String): String = input.trim()

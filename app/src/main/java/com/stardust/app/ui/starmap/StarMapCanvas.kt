@@ -1,11 +1,17 @@
 package com.stardust.app.ui.starmap
 
 import android.graphics.Paint as AndroidPaint
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -26,17 +32,21 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.stardust.app.core.status.StarStatusIcon
 import com.stardust.app.core.theme.StarGlyphShape
 import com.stardust.app.core.theme.StarLinePattern
 import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.core.theme.StarfieldParams
 import com.stardust.app.data.local.entity.CategoryEntity
+import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.ui.theme.NightVisionPalette
 import com.stardust.app.ui.theme.LocalStardustStarfieldParams
 import com.stardust.app.ui.theme.LocalStardustThemeSpec
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.motion.StardustMotionSpec
 import com.stardust.app.ui.theme.paletteFromThemeSpec
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -64,14 +74,26 @@ internal fun StarMapCanvas(
     modifier: Modifier = Modifier,
     selectedBranchIds: Set<String> = emptySet(),
     selectedStarId: String? = null,
+    motifIds: Set<String> = emptySet(),
+    peerMotifIds: Set<String> = emptySet(),
+    idleStarAlpha: Float = 1f,
+    idleEdgeAlpha: Float = 1f,
+    unselectedStarAlpha: Float = 0.30f,
+    unselectedEdgeAlpha: Float = 0.30f,
+    peerMotifAlpha: Float = 0.72f,
     draggingId: String? = null,
     dragWorld: Offset? = null,
+    dragTarget: StarDragTargetOverlay? = null,
+    snapConfirmation: StarSnapConfirmation? = null,
     nightVisionStars: Boolean = false,
     systemMode: StarfieldSystemMode,
     starfieldParams: StarfieldParams? = null,
     viewportState: State<StarMapViewport>? = null,
     develop: StarMapDevelopFlight? = null,
     ambientNanos: State<Long>? = null,
+    statusColors: Map<StarStatus, Color> = emptyMap(),
+    statusIcons: Map<StarStatus, StarStatusIcon> = emptyMap(),
+    customStarVisuals: Map<String, Pair<Color, StarStatusIcon>> = emptyMap(),
 ) {
     // Live gesture surfaces pass a State so only this canvas invalidates on
     // pan; static callers (focus stage / replay) keep the plain viewport.
@@ -80,39 +102,237 @@ internal fun StarMapCanvas(
     val themeSpec = LocalStardustThemeSpec.current
     val resolvedParams = starfieldParams ?: LocalStardustStarfieldParams.current ?: StarfieldParams.Default
     val effectiveNightVision = nightVisionStars || colors.isNightVision
-    val scenePalette = when {
-        colors.isNightVision -> colors
-        effectiveNightVision -> themeSpec?.let { paletteFromThemeSpec(it, nightVision = true) } ?: NightVisionPalette
-        else -> colors
+    val nightPalette = remember(colors, themeSpec) {
+        if (colors.isNightVision) {
+            colors
+        } else {
+            themeSpec?.let { paletteFromThemeSpec(it, nightVision = true) } ?: NightVisionPalette
+        }
+    }
+    // Starting directly in night vision (active session restoration or a
+    // night-vision theme) must not replay the fade. Toggles animate 320 ms in
+    // and 240 ms out, then settle back on the cached endpoint palette.
+    val nightFraction = remember {
+        Animatable(if (effectiveNightVision && !colors.isNightVision) 1f else 0f)
+    }
+    LaunchedEffect(colors.isNightVision, nightVisionStars, systemMode.animatorEnabled) {
+        if (colors.isNightVision) {
+            nightFraction.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val target = if (nightVisionStars) 1f else 0f
+        if (nightFraction.value == target) return@LaunchedEffect
+        if (!systemMode.animatorEnabled) {
+            nightFraction.snapTo(target)
+        } else {
+            val duration = if (target > nightFraction.value) {
+                StardustMotionSpec.NightVision
+            } else {
+                StardustMotionSpec.NightVisionOut
+            }
+            nightFraction.animateTo(
+                targetValue = target,
+                animationSpec = tween(durationMillis = duration, easing = StardustMotionSpec.NightFade),
+            )
+        }
+    }
+    val nightProgress = if (colors.isNightVision) 1f else nightFraction.value
+    // Target ownership ticks are crisp by default. With motion allowed, the
+    // frame only fades between owners; reduced-motion snaps it in one frame.
+    val targetAlpha = remember { Animatable(0f) }
+    LaunchedEffect(dragTarget?.targetId, dragTarget?.valid, systemMode.motionEnabled) {
+        if (dragTarget == null) {
+            if (systemMode.motionEnabled) {
+                targetAlpha.animateTo(0f, tween(durationMillis = 80))
+            } else {
+                targetAlpha.snapTo(0f)
+            }
+        } else if (!systemMode.motionEnabled) {
+            targetAlpha.snapTo(1f)
+        } else if (targetAlpha.value <= 0.001f) {
+            targetAlpha.animateTo(1f, tween(durationMillis = 120))
+        } else {
+            targetAlpha.snapTo(1f)
+        }
+    }
+    // The persisted-attach confirmation is a static tick, not a glow. It holds
+    // briefly under reduced motion and otherwise retires by alpha alone.
+    val snapAlpha = remember { Animatable(0f) }
+    LaunchedEffect(snapConfirmation?.token, systemMode.motionEnabled) {
+        if (snapConfirmation == null) return@LaunchedEffect
+        snapAlpha.snapTo(1f)
+        if (systemMode.motionEnabled) {
+            snapAlpha.animateTo(0f, tween(durationMillis = 280))
+        } else {
+            delay(180L)
+            snapAlpha.snapTo(0f)
+        }
+    }
+    val scenePalette = remember(colors, nightPalette, nightProgress) {
+        when {
+            colors.isNightVision -> colors
+            nightProgress <= 0f -> colors
+            nightProgress >= 1f -> nightPalette
+            else -> nightVisionBlendPalette(colors, nightPalette, nightProgress)
+        }
     }
     val density = LocalDensity.current
     val densityPx = density.density
-    val tuning = remember(resolvedParams, systemMode, effectiveNightVision) {
+    val normalTuning = remember(resolvedParams, systemMode) {
         StarfieldMath.tuning(
             params = resolvedParams,
             motionEnabled = systemMode.animatorEnabled,
             powerSaveMode = systemMode.powerSaveMode,
-            nightVision = effectiveNightVision,
+            nightVision = false,
         )
     }
-    val resources = rememberStarfieldResources(
+    val nightTuning = remember(resolvedParams, systemMode) {
+        StarfieldMath.tuning(
+            params = resolvedParams,
+            motionEnabled = systemMode.animatorEnabled,
+            powerSaveMode = systemMode.powerSaveMode,
+            nightVision = true,
+        )
+    }
+    val normalResources = rememberStarfieldResources(
         densityPx = densityPx,
         params = resolvedParams,
-        tuning = tuning,
-        normalColor = scenePalette.starUncategorized,
-        nightColor = Color(0xFF8C3F3A),
+        tuning = normalTuning,
+        normalColor = colors.starUncategorized,
+        nightColor = NightVisionStarBase,
+    )
+    val nightResources = rememberStarfieldResources(
+        densityPx = densityPx,
+        params = resolvedParams,
+        tuning = nightTuning,
+        normalColor = colors.starUncategorized,
+        nightColor = NightVisionStarBase,
     )
     val textMeasurer = rememberTextMeasurer(cacheSize = 48)
 
-    val scene = remember(snapshot, categories, scenePalette, densityPx, resolvedParams) {
+    val scene = remember(
+        snapshot,
+        categories,
+        scenePalette,
+        densityPx,
+        resolvedParams,
+        statusColors,
+        motifIds,
+        statusIcons,
+        customStarVisuals,
+    ) {
         buildStarMapScene(
             snapshot = snapshot,
             categories = categories,
             palette = scenePalette,
             densityPx = densityPx,
             params = resolvedParams,
+            statusColors = statusColors,
+            motifIds = motifIds,
+            statusIcons = statusIcons,
+            customStarVisuals = customStarVisuals,
         )
     }
+    // Monotonic selection blend so idle-dimmed backdrops (focus stage) brighten
+    // the selected star and its linked branch smoothly and restore on dismiss.
+    val selectionBlend = remember { Animatable(if (selectedBranchIds.isNotEmpty()) 1f else 0f) }
+    var retainedBranchIds by remember { mutableStateOf(selectedBranchIds) }
+    var retainedPeerMotifIds by remember { mutableStateOf(peerMotifIds) }
+    LaunchedEffect(selectedBranchIds, peerMotifIds, systemMode.motionEnabled) {
+        if (selectedBranchIds.isNotEmpty()) {
+            retainedBranchIds = selectedBranchIds
+            retainedPeerMotifIds = peerMotifIds
+            if (!systemMode.motionEnabled) {
+                selectionBlend.snapTo(1f)
+            } else if (selectionBlend.value < 1f) {
+                selectionBlend.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = StardustMotionSpec.TypeSwap,
+                        easing = StardustMotionSpec.Detent,
+                    ),
+                )
+            }
+        } else {
+            if (!systemMode.motionEnabled) {
+                selectionBlend.snapTo(0f)
+                retainedBranchIds = emptySet()
+                retainedPeerMotifIds = emptySet()
+            } else if (selectionBlend.value > 0f) {
+                selectionBlend.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = StardustMotionSpec.FocusOut,
+                        easing = StardustMotionSpec.Detent,
+                    ),
+                )
+                retainedBranchIds = emptySet()
+                retainedPeerMotifIds = emptySet()
+            } else {
+                retainedBranchIds = emptySet()
+                retainedPeerMotifIds = emptySet()
+            }
+        }
+    }
+    // Monotonic sweep reveal/retract for the lower motif arc on single-star
+    // toggles (shared geometry and timing across main map and focus stage).
+    val previousMotifIds = remember { mutableStateOf(motifIds) }
+    var motifAnimStarId by remember { mutableStateOf<String?>(null) }
+    var motifAnimRemoving by remember { mutableStateOf(false) }
+    val motifAnimFraction = remember { Animatable(1f) }
+    LaunchedEffect(motifIds, systemMode.motionEnabled) {
+        val prev = previousMotifIds.value
+        previousMotifIds.value = motifIds
+        if (prev == motifIds) return@LaunchedEffect
+        val added = motifIds - prev
+        val removed = prev - motifIds
+        if (!systemMode.motionEnabled) {
+            motifAnimStarId = null
+            motifAnimRemoving = false
+            motifAnimFraction.snapTo(1f)
+            return@LaunchedEffect
+        }
+        when {
+            added.size == 1 && removed.isEmpty() -> {
+                val targetId = added.single()
+                motifAnimStarId = targetId
+                motifAnimRemoving = false
+                motifAnimFraction.snapTo(0f)
+                motifAnimFraction.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = StardustMotionSpec.OptionTick,
+                        easing = StardustMotionSpec.Detent,
+                    ),
+                )
+                if (motifAnimStarId == targetId) motifAnimStarId = null
+            }
+            removed.size == 1 && added.isEmpty() -> {
+                val targetId = removed.single()
+                motifAnimStarId = targetId
+                motifAnimRemoving = true
+                motifAnimFraction.snapTo(1f)
+                motifAnimFraction.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = StardustMotionSpec.OptionTick,
+                        easing = StardustMotionSpec.Detent,
+                    ),
+                )
+                if (motifAnimStarId == targetId) {
+                    motifAnimStarId = null
+                    motifAnimRemoving = false
+                    motifAnimFraction.snapTo(1f)
+                }
+            }
+            else -> {
+                motifAnimStarId = null
+                motifAnimRemoving = false
+                motifAnimFraction.snapTo(1f)
+            }
+        }
+    }
+    val motifArcBaseColor = remember(scenePalette) { StarMarkerArcs.motifColorFor(scenePalette) }
     val labelStyle: TextStyle = remember(scenePalette) {
         StardustType.constellationLabel.copy(color = scenePalette.textSecondary.copy(alpha = 0.58f))
     }
@@ -268,10 +488,12 @@ internal fun StarMapCanvas(
 
     Canvas(modifier = modifier.fillMaxSize()) {
         drawStarfieldBackground(
-            resources = resources,
-            tuning = tuning,
+            normalResources = normalResources,
+            nightResources = nightResources,
+            normalTuning = normalTuning,
+            nightTuning = nightTuning,
             viewport = camera,
-            nightVision = effectiveNightVision,
+            nightFraction = nightProgress,
         )
         drawTickRulers(
             raTicks = raTicks,
@@ -287,10 +509,21 @@ internal fun StarMapCanvas(
             scale(scaleX = camera.scale, scaleY = camera.scale, pivot = Offset.Zero)
         }) {
             val scale = camera.scale.coerceAtLeast(0.01f)
+            val dragHairlineWorldPx = StarDragPolicy.overlayHairlineWorldPx(scale)
             val primaryLinkStroke = linkLineStyle.strokeFor(scale)
             val secondaryLinkStroke = secondaryLinkLineStyle.strokeFor(scale)
             val orbitStroke = orbitLineStyle.strokeFor(scale)
-            val selectionActive = selectedBranchIds.isNotEmpty()
+            val markerStroke = Stroke(
+                width = StarMarkerArcs.strokeWidthWorldPx(hairlinePx, densityPx, scale),
+                cap = StrokeCap.Butt,
+            )
+            val effectiveBranchIds = if (selectedBranchIds.isNotEmpty()) selectedBranchIds else retainedBranchIds
+            val effectivePeerMotifIds = if (selectedBranchIds.isNotEmpty()) peerMotifIds else retainedPeerMotifIds
+            val currentSelectionProgress = selectionBlend.value
+            val selectionActive = effectiveBranchIds.isNotEmpty() && currentSelectionProgress > 0f
+            val animMotifId = motifAnimStarId
+            val animMotifRemoving = motifAnimRemoving
+            val animMotifProgress = motifAnimFraction.value
             val preview = dragWorld?.takeIf { draggingId != null }
             // S9 darkroom develop: while a star is landing, its glyph brightens
             // from a dim ember instead of hard-cutting in. Only the developing
@@ -351,8 +584,14 @@ internal fun StarMapCanvas(
                         secondaryLinkStroke
                     }
                     val edgeSelected = !selectionActive ||
-                        (edge.parentId in selectedBranchIds && edge.childId in selectedBranchIds)
-                    val emphasis = if (selectionActive && !edgeSelected) 0.30f else 1f
+                        (edge.parentId in effectiveBranchIds && edge.childId in effectiveBranchIds)
+                    val emphasis = StarMarkerArcs.resolveEdgeEmphasis(
+                        edgeSelected = edgeSelected,
+                        hasSelection = selectionActive,
+                        selectionProgress = currentSelectionProgress,
+                        idleAlpha = idleEdgeAlpha,
+                        unselectedAlpha = unselectedEdgeAlpha,
+                    )
                     // Pre-bucketed cached stroke: screen thickness is always
                     // >= max(widthDp * density * s, 1 physical px).
                     val worldWidth = edgeStroke.width
@@ -386,21 +625,41 @@ internal fun StarMapCanvas(
             for (glyph in scene.stars) {
                 val isDragging = preview != null && glyph.node.id == draggingId
                 val world = if (isDragging) preview else glyph.world
-                val emphasis = when {
-                    !selectionActive -> 1f
-                    glyph.node.id in selectedBranchIds -> 1f
-                    else -> 0.30f
+                val emphasis = StarMarkerArcs.resolveStarEmphasis(
+                    starId = glyph.node.id,
+                    selectedBranchIds = effectiveBranchIds,
+                    peerMotifIds = effectivePeerMotifIds,
+                    selectionProgress = currentSelectionProgress,
+                    idleAlpha = idleStarAlpha,
+                    unselectedAlpha = unselectedStarAlpha,
+                    peerMotifAlpha = peerMotifAlpha,
+                )
+                val isAnimatingMotif = animMotifId != null && glyph.node.id == animMotifId
+                val motifSweepFraction = if (isAnimatingMotif) animMotifProgress else 1f
+                val effectiveMotifColor = when {
+                    glyph.motifColor != null -> glyph.motifColor
+                    isAnimatingMotif && animMotifRemoving && animMotifProgress > 0f -> motifArcBaseColor
+                    else -> null
                 }
                 drawStarGlyph(
                     glyph = glyph,
                     world = world,
                     orbitStroke = orbitStroke,
+                    markerStroke = markerStroke,
+                    densityPx = densityPx,
+                    markerArcColor = motifArcBaseColor,
                     emphasis = emphasis,
                     revealAlpha = if (dev != null && glyph.node.id == dev.starId) devAlpha else 1f,
+                    motifColorOverride = effectiveMotifColor,
+                    motifSweepFraction = motifSweepFraction,
                 )
             }
             selectedGlyph?.let { selected ->
-                val world = selected.world
+                val world = if (preview != null && selected.node.id == draggingId) {
+                    preview
+                } else {
+                    selected.world
+                }
                 val ringRadius = selected.radiusPx + 7f * densityPx
                 val ringStroke = Stroke(width = hairlinePx / scale, cap = StrokeCap.Butt)
                 for (quarter in 0 until 4) {
@@ -415,6 +674,70 @@ internal fun StarMapCanvas(
                     )
                 }
             }
+            val overlay = dragTarget
+            val overlayAlpha = targetAlpha.value
+            if (preview != null && overlay != null && overlayAlpha > 0.001f) {
+                // Drag previews are instrument hairlines: one physical pixel at
+                // any camera scale, converted back to world units for the layer.
+                val targetStroke = Stroke(width = dragHairlineWorldPx, cap = StrokeCap.Butt)
+                if (overlay.valid) {
+                    drawCircle(
+                        color = scenePalette.accentPrimary.copy(alpha = 0.72f * overlayAlpha),
+                        radius = overlay.radiusPx,
+                        center = overlay.world,
+                        style = targetStroke,
+                    )
+                    val source = scene.stars.firstOrNull { it.node.id == draggingId }
+                    if (source != null) {
+                        val dx = overlay.world.x - preview.x
+                        val dy = overlay.world.y - preview.y
+                        val distance = sqrt(dx * dx + dy * dy)
+                        val startInset = source.radiusPx + 3f * densityPx
+                        val endInset = overlay.radiusPx + 3f * densityPx
+                        if (distance > startInset + endInset) {
+                            val invDistance = 1f / distance
+                            drawLine(
+                                color = scenePalette.accentPrimary.copy(alpha = 0.52f * overlayAlpha),
+                                start = Offset(
+                                    preview.x + dx * invDistance * startInset,
+                                    preview.y + dy * invDistance * startInset,
+                                ),
+                                end = Offset(
+                                    overlay.world.x - dx * invDistance * endInset,
+                                    overlay.world.y - dy * invDistance * endInset,
+                                ),
+                                strokeWidth = dragHairlineWorldPx,
+                                cap = StrokeCap.Butt,
+                            )
+                        }
+                    }
+                } else {
+                    for (quarter in 0 until 4) {
+                        drawArc(
+                            color = scenePalette.textSecondary.copy(alpha = 0.42f * overlayAlpha),
+                            startAngle = quarter * 90f + 12f,
+                            sweepAngle = 66f,
+                            useCenter = false,
+                            topLeft = Offset(
+                                overlay.world.x - overlay.radiusPx,
+                                overlay.world.y - overlay.radiusPx,
+                            ),
+                            size = Size(overlay.radiusPx * 2f, overlay.radiusPx * 2f),
+                            style = targetStroke,
+                        )
+                    }
+                }
+            }
+            val confirmation = snapConfirmation
+            val confirmationAlpha = snapAlpha.value
+            if (confirmation != null && confirmationAlpha > 0.001f) {
+                drawCircle(
+                    color = scenePalette.accentPrimary.copy(alpha = 0.52f * confirmationAlpha),
+                    radius = confirmation.radiusPx,
+                    center = confirmation.world,
+                    style = Stroke(width = dragHairlineWorldPx, cap = StrokeCap.Butt),
+                )
+            }
         }
 
         // Selected short title claims its slot first; constellation labels shift
@@ -422,12 +745,17 @@ internal fun StarMapCanvas(
         labelScratch.clear()
         val selected = selectedGlyph
         val layout = selectedLabelLayout
+        val selectedWorld = selected?.let { glyph ->
+            dragWorld
+                ?.takeIf { draggingId != null && glyph.node.id == draggingId }
+                ?: glyph.world
+        }
         var selectedLeft = 0f
         var selectedTop = 0f
-        if (selected != null && layout != null) {
+        if (selected != null && selectedWorld != null && layout != null) {
             val scale = camera.scale.coerceAtLeast(0.01f)
-            val anchorX = selected.world.x * scale + camera.offset.x
-            val anchorY = selected.world.y * scale + camera.offset.y
+            val anchorX = selectedWorld.x * scale + camera.offset.x
+            val anchorY = selectedWorld.y * scale + camera.offset.y
             val ringPx = selected.radiusPx * scale + 10f * densityPx
             val endX = anchorX + ringPx + 16f * densityPx
             val endY = anchorY - 10f * densityPx
@@ -451,10 +779,10 @@ internal fun StarMapCanvas(
             occupied = labelScratch,
             avoidGapPx = labelAvoidGapPx,
         )
-        if (selected != null && layout != null) {
+        if (selected != null && selectedWorld != null && layout != null) {
             val scale = camera.scale.coerceAtLeast(0.01f)
-            val anchorX = selected.world.x * scale + camera.offset.x
-            val anchorY = selected.world.y * scale + camera.offset.y
+            val anchorX = selectedWorld.x * scale + camera.offset.x
+            val anchorY = selectedWorld.y * scale + camera.offset.y
             val ringPx = selected.radiusPx * scale + 10f * densityPx
             val start = Offset(anchorX + ringPx, anchorY)
             val end = Offset(anchorX + ringPx + 16f * densityPx, anchorY - 10f * densityPx)
@@ -804,13 +1132,49 @@ private fun DrawScope.drawStarGlyph(
     glyph: StarGlyph,
     world: Offset,
     orbitStroke: Stroke,
+    markerStroke: Stroke,
+    densityPx: Float,
+    markerArcColor: Color,
     emphasis: Float,
     revealAlpha: Float = 1f,
+    motifColorOverride: Color? = glyph.motifColor,
+    motifSweepFraction: Float = 1f,
 ) {
     val alpha = (glyph.dimBrightness * emphasis * revealAlpha).coerceIn(0f, 1f)
     if (alpha <= 0f) return
     val r = glyph.radiusPx
-    when (glyph.shape) {
+    val iconOverride = glyph.iconOverride
+    if (iconOverride != null) {
+        when (iconOverride) {
+            StarStatusIcon.DOT -> {
+                drawCircle(color = glyph.color, radius = r, center = world, alpha = alpha)
+            }
+            StarStatusIcon.RING -> {
+                drawCircle(
+                    color = glyph.color,
+                    radius = r,
+                    center = world,
+                    alpha = alpha,
+                    style = orbitStroke,
+                )
+            }
+            StarStatusIcon.CORE_RING -> {
+                drawCircle(
+                    color = glyph.color,
+                    radius = r,
+                    center = world,
+                    alpha = alpha,
+                    style = orbitStroke,
+                )
+                drawCircle(
+                    color = glyph.color,
+                    radius = (r * 0.42f).coerceAtLeast(1f),
+                    center = world,
+                    alpha = alpha,
+                )
+            }
+        }
+    } else when (glyph.shape) {
         StarGlyphShape.DOT -> {
             drawCircle(color = glyph.color, radius = r, center = world, alpha = alpha)
         }
@@ -860,6 +1224,58 @@ private fun DrawScope.drawStarGlyph(
             )
         }
     }
+    val hasStatusArc = glyph.statusColor != null
+    val hasMotifArc = motifColorOverride != null && motifSweepFraction > 0f
+    if (hasStatusArc || hasMotifArc) {
+        val markerRadius = StarMarkerArcs.markerRadiusPx(r, densityPx)
+        if (glyph.statusColor != null) {
+            drawMarkerArc(
+                world = world,
+                radius = markerRadius,
+                startAngle = StarMarkerArcs.UPPER_START_ANGLE_DEG,
+                sweepAngle = StarMarkerArcs.UPPER_SWEEP_ANGLE_DEG,
+                color = markerArcColor,
+                stroke = markerStroke,
+                alpha = alpha,
+            )
+        }
+        if (motifColorOverride != null && motifSweepFraction > 0f) {
+            val (startAngle, sweepAngle) = StarMarkerArcs.lowerArcAngles(motifSweepFraction)
+            if (sweepAngle > 0f) {
+                drawMarkerArc(
+                    world = world,
+                    radius = markerRadius,
+                    startAngle = startAngle,
+                    sweepAngle = sweepAngle,
+                    color = motifColorOverride,
+                    stroke = markerStroke,
+                    alpha = alpha,
+                )
+            }
+        }
+    }
+}
+
+/** Shared hairline arc helper for both upper status marks and lower motif marks. */
+private fun DrawScope.drawMarkerArc(
+    world: Offset,
+    radius: Float,
+    startAngle: Float,
+    sweepAngle: Float,
+    color: Color,
+    stroke: Stroke,
+    alpha: Float,
+) {
+    drawArc(
+        color = color,
+        startAngle = startAngle,
+        sweepAngle = sweepAngle,
+        useCenter = false,
+        topLeft = Offset(world.x - radius, world.y - radius),
+        size = Size(radius * 2f, radius * 2f),
+        style = stroke,
+        alpha = alpha,
+    )
 }
 
 private fun DrawScope.drawConstellationLabels(

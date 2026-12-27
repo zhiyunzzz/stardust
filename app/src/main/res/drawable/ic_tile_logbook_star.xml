@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Control-center capture tile, option "logbook_star": hard-cover logbook frame (rx 2.5, 2.0 stroke), left spine seam, one solid dot (r=2.0) in the cover. Monochrome white for the system tile tint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="30dp"
+    android:height="30dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Rounded hard-cover frame; the 2.0 stroke lands on x/y 2..22 optically. -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.5,3 H18.5 A2.5,2.5 0 0,1 21,5.5 V18.5 A2.5,2.5 0 0,1 18.5,21 H5.5 A2.5,2.5 0 0,1 3,18.5 V5.5 A2.5,2.5 0 0,1 5.5,3 Z" />
+    <!-- Vertical binding seam on the left. -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M8.4,4 V20" />
+    <!-- Solid dot (r=2.0), centered horizontally in the cover and set slightly high. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.70,10.40 A2.0,2.0 0 1,1 16.70,10.40 A2.0,2.0 0 1,1 12.70,10.40 Z" />
+</vector>

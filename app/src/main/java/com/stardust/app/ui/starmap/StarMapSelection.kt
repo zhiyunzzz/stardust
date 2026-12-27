@@ -16,6 +16,16 @@ data class StarPositionUndo(
     val previousPosX: Double,
     val previousPosY: Double,
     val wasManual: Boolean,
+    val previousParentId: String? = null,
+    val restoreParent: Boolean = false,
+)
+
+/** Result of selecting a star with optional motif divergence resonance. */
+data class StarDivergenceSelection(
+    /** Selected star, ancestors, and full descendant subtree (brightened links + stars). */
+    val branchIds: Set<String>,
+    /** Other motif-marked stars present in this snapshot when the selected star is a motif. */
+    val peerMotifIds: Set<String>,
 )
 
 /**
@@ -46,6 +56,24 @@ fun StarRenderSnapshot.branchIdsFor(selectedId: String?): Set<String> {
         }
     }
     return result
+}
+
+/**
+ * Resolves divergence linkage for [selectedId]: always includes its own
+ * parent/descendant branch; when [selectedId] itself is motif-marked, other
+ * motif stars currently in the snapshot are returned as [StarDivergenceSelection.peerMotifIds]
+ * so they gently resonate without fabricating non-tree edges.
+ */
+fun StarRenderSnapshot.divergenceIdsFor(
+    selectedId: String?,
+    motifIds: Set<String>,
+): StarDivergenceSelection {
+    val branch = branchIdsFor(selectedId)
+    if (selectedId == null || branch.isEmpty() || selectedId !in motifIds) {
+        return StarDivergenceSelection(branchIds = branch, peerMotifIds = emptySet())
+    }
+    val peers = motifIds.filterTo(LinkedHashSet()) { it != selectedId && it in byId }
+    return StarDivergenceSelection(branchIds = branch, peerMotifIds = peers)
 }
 
 /**

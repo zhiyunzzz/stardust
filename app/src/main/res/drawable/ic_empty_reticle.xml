@@ -1,35 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Quiet star-map reticle for the empty state: two broken concentric survey rings, short outer ticks and a pale anchor core. -->
+<!-- Quiet star-map reticle for the empty state: two segmented survey rings (gaps on the four axes and the four diagonals), an extended cross that never touches the anchor, four short diagonal ticks and a minimal ringed core. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="56dp"
     android:height="56dp"
     android:viewportWidth="56"
     android:viewportHeight="56">
-    <!-- Outer survey ring: r=18dp, four 70-degree arcs, 20-degree breaks on the up/right/down/left axes. -->
+    <!-- Outer survey ring r=18: eight 33.5deg arcs, 13deg gaps on the axes, 10deg gaps on the diagonals. -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.1"
+        android:strokeWidth="0.8"
         android:strokeLineCap="round"
-        android:pathData="M45.73,31.13 A18,18 0 0,1 31.13,45.73 M24.87,45.73 A18,18 0 0,1 10.27,31.13 M10.27,24.87 A18,18 0 0,1 24.87,10.27 M31.13,10.27 A18,18 0 0,1 45.73,24.87" />
-    <!-- Inner survey ring: r=6dp, four 50-degree arcs, 40-degree breaks on the same axes, faint 1.0dp line. -->
+        android:pathData="M45.88,30.04 A18,18 0 0,1 41.79,39.57 M39.57,41.79 A18,18 0 0,1 30.04,45.88 M25.96,45.88 A18,18 0 0,1 16.43,41.79 M14.21,39.57 A18,18 0 0,1 10.12,30.04 M10.12,25.96 A18,18 0 0,1 14.21,16.43 M16.43,14.21 A18,18 0 0,1 25.96,10.12 M30.04,10.12 A18,18 0 0,1 39.57,14.21 M41.79,16.43 A18,18 0 0,1 45.88,25.96" />
+    <!-- Inner survey ring r=14: same eight breaks, thinner 0.7 line. -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="0.7"
+        android:strokeLineCap="round"
+        android:pathData="M41.91,29.58 A14,14 0 0,1 38.72,37 M37,38.72 A14,14 0 0,1 29.58,41.91 M26.42,41.91 A14,14 0 0,1 19,38.72 M17.28,37 A14,14 0 0,1 14.09,29.58 M14.09,26.42 A14,14 0 0,1 17.28,19 M19,17.28 A14,14 0 0,1 26.42,14.09 M29.58,14.09 A14,14 0 0,1 37,17.28 M38.72,19 A14,14 0 0,1 41.91,26.42" />
+    <!-- Cross axes on radius 16..25: they run through the ring gaps and stop well clear of the core. -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="1"
-        android:strokeAlpha="0.55"
         android:strokeLineCap="round"
-        android:pathData="M33.64,30.05 A6,6 0 0,1 30.05,33.64 M25.95,33.64 A6,6 0 0,1 22.36,30.05 M22.36,25.95 A6,6 0 0,1 25.95,22.36 M30.05,22.36 A6,6 0 0,1 33.64,25.95" />
-    <!-- Four short outer ticks on radius 21.2dp..23.6dp, clear of the ring. -->
+        android:pathData="M28,12 L28,3 M28,44 L28,53 M12,28 L3,28 M44,28 L53,28" />
+    <!-- Four short diagonal ticks on radius 20..23.5, outside the outer ring. -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.1"
+        android:strokeWidth="0.7"
         android:strokeLineCap="round"
-        android:pathData="M28,6.8 L28,4.4 M49.2,28 L51.6,28 M28,49.2 L28,51.6 M6.8,28 L4.4,28" />
-    <!-- Pale anchor core, r=1.2dp. -->
+        android:pathData="M42.14,42.14 L44.62,44.62 M13.86,42.14 L11.38,44.62 M13.86,13.86 L11.38,11.38 M42.14,13.86 L44.62,11.38" />
+    <!-- Minimal anchor: r=2.2 hairline ring around a r=0.7 solid dot. -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="0.7"
+        android:strokeLineCap="round"
+        android:pathData="M28,25.8 A2.2,2.2 0 1,1 28,30.2 A2.2,2.2 0 1,1 28,25.8" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:fillAlpha="0.6"
-        android:pathData="M28,26.8 A1.2,1.2 0 1,1 28,29.2 A1.2,1.2 0 1,1 28,26.8 Z" />
+        android:pathData="M28,27.3 A0.7,0.7 0 1,1 28,28.7 A0.7,0.7 0 1,1 28,27.3 Z" />
 </vector>

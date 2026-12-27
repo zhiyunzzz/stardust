@@ -26,6 +26,7 @@ fun QuickCaptureRoute(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val stars by container.starRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val statusConfig by container.statusPreferences.config.collectAsStateWithLifecycle()
     val nowMillis = remember { container.clock.nowMillis() }
     val snapshot = remember(stars, nowMillis) {
         StarRenderSnapshot.build(
@@ -48,6 +49,7 @@ fun QuickCaptureRoute(
                 onSaved(star)
             },
             modifier = modifier,
+            statusConfig = statusConfig,
         )
     }
 }

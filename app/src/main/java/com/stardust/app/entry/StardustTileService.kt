@@ -3,11 +3,15 @@ package com.stardust.app.entry
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.stardust.app.R
+import com.stardust.app.StardustApp
 import com.stardust.app.core.entry.EntryRouting
+import com.stardust.app.core.entry.SharedPreferencesTileIconStore
+import com.stardust.app.core.entry.TileIconPreferences
 import com.stardust.app.core.entry.TileLaunchPolicy
 import com.stardust.app.core.entry.TileLaunchRoute
 
@@ -22,12 +26,27 @@ import com.stardust.app.core.entry.TileLaunchRoute
 class StardustTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
-        qsTile?.apply {
-            label = getString(R.string.tile_label)
-            contentDescription = getString(R.string.tile_content_description)
-            state = Tile.STATE_INACTIVE
-            updateTile()
-        }
+        refreshTile()
+    }
+
+    override fun onTileAdded() {
+        super.onTileAdded()
+        refreshTile()
+    }
+
+    private fun refreshTile() {
+        val tile = qsTile ?: return
+        val preferences = (application as? StardustApp)?.container?.tileIconPreferences
+            ?: TileIconPreferences(SharedPreferencesTileIconStore(this))
+        preferences.refresh()
+        tile.label = getString(R.string.tile_label)
+        tile.contentDescription = getString(R.string.tile_content_description)
+        tile.state = Tile.STATE_INACTIVE
+        tile.icon = Icon.createWithResource(
+            this,
+            TileIconResources.drawableRes(preferences.style.value),
+        )
+        tile.updateTile()
     }
 
     override fun onClick() {

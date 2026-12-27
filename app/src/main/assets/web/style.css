@@ -184,6 +184,18 @@ button, input, select, textarea {
   margin-top: -6px;
 }
 
+.pin-guide {
+  margin: 2px 0 0;
+  font-size: var(--fs-meta);
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.pin-guide.is-warn {
+  padding-left: 10px;
+  border-left: 2px solid var(--danger-border);
+}
+
 .field-label {
   font-size: var(--fs-meta);
   color: var(--text-secondary);
@@ -745,7 +757,7 @@ button, input, select, textarea {
   flex-wrap: wrap;
 }
 
-/* 右栏遥测与同步记录 */
+/* 右栏星图坐标与同步记录 */
 .meta-list {
   margin: 0;
   padding: 12px 0;
@@ -753,6 +765,13 @@ button, input, select, textarea {
   flex-direction: column;
   gap: 8px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.meta-note {
+  margin: 8px 0 0;
+  font-size: var(--fs-meta);
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 
 .meta-item {

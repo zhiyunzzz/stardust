@@ -1,10 +1,16 @@
 package com.stardust.app.ui.starmap
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -48,6 +59,7 @@ import com.stardust.app.data.VersionConflictException
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
+import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.data.repository.StarDeleteMode
 import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.ui.components.StardustIconButton
@@ -55,13 +67,13 @@ import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
+import com.stardust.app.ui.theme.motion.StardustMotionSpec
 import kotlinx.coroutines.launch
 
-internal fun starStatusLabel(status: StarStatus): String = when (status) {
-    StarStatus.RAW -> "原星"
-    StarStatus.INCUBATING -> "孵化"
-    StarStatus.LANDED -> "已落地"
-}
+internal fun starStatusLabel(
+    status: StarStatus,
+    config: StarStatusConfig = StarStatusConfig.DEFAULT,
+): String = config.name(status)
 
 @Composable
 internal fun SheetCard(
@@ -88,27 +100,67 @@ internal fun ActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     danger: Boolean = false,
+    interactionSource: MutableInteractionSource? = null,
+    pressInvert: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
     val ink = if (danger) colors.dangerText else colors.textPrimary
+    val shape = RoundedCornerShape(8.dp)
+    val pressSource = interactionSource ?: remember { MutableInteractionSource() }
+    val pressed by pressSource.collectIsPressedAsState()
+    val invertTarget = if (pressInvert && enabled && pressed) 1f else 0f
+    val invert by animateFloatAsState(
+        targetValue = invertTarget,
+        animationSpec = tween(
+            durationMillis = if (invertTarget > 0f) {
+                StardustMotionSpec.PressIn
+            } else {
+                StardustMotionSpec.PressOut
+            },
+            easing = if (invertTarget > 0f) StardustMotionSpec.Detent else StardustMotionSpec.ShutterOpen,
+        ),
+        label = "actionButtonPress",
+    )
+    val restingFill = Color.Transparent
+    val restingBorder = if (danger) colors.dangerMuted else colors.hairlineStrong
+    val fill = lerp(restingFill, colors.accentPrimary, invert)
+    val border = lerp(restingBorder, colors.accentPrimary, invert)
+    val labelColor = when {
+        !enabled -> colors.textMuted
+        else -> lerp(ink, colors.onAccent, invert)
+    }
+    val interactionModifier = if (pressInvert || interactionSource != null) {
+        Modifier.clickable(
+            interactionSource = pressSource,
+            indication = null,
+            enabled = enabled,
+            role = Role.Button,
+            onClick = onClick,
+        )
+    } else {
+        Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    }
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
+            .background(fill, shape)
             .border(
                 width = stardustHairline(),
-                color = if (danger) colors.dangerMuted else colors.hairlineStrong,
-                shape = RoundedCornerShape(8.dp),
+                color = border,
+                shape = shape,
             )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(interactionModifier)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             style = StardustType.bodyCompact,
-            color = if (enabled) ink else colors.textMuted,
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -174,6 +226,133 @@ internal fun InlineNote(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
+ * Shared lightweight read-only star preview card used by both the main star map
+ * (single-tap content inspection) and the focus stage (strictly read-only).
+ * Uses flat obsidian tokens, hairline borders and tabular numerals. In reduced
+ * motion or battery-saver mode ([motionEnabled] == false) it hard-cuts with
+ * zero animation and zero bounce.
+ */
+@Composable
+internal fun StarPreviewCard(
+    node: StarRenderNode,
+    content: String?,
+    statusConfig: StarStatusConfig,
+    isMotif: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    onEdit: (() -> Unit)? = null,
+    readOnlyHint: String? = null,
+    motionEnabled: Boolean = true,
+) {
+    val colors = StardustTheme.colors
+    val densityPx = LocalDensity.current.density
+    val shape = RoundedCornerShape(12.dp)
+    val cardInteraction = remember { MutableInteractionSource() }
+    val previewText = remember(content) {
+        content?.trim()?.takeIf { it.isNotEmpty() } ?: "空白星点"
+    }
+    val reveal = remember(node.id, motionEnabled) { Animatable(if (motionEnabled) 0f else 1f) }
+    LaunchedEffect(node.id, motionEnabled) {
+        if (!motionEnabled) {
+            reveal.snapTo(1f)
+        } else {
+            reveal.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = StardustMotionSpec.SheetShift,
+                    easing = StardustMotionSpec.Detent,
+                ),
+            )
+        }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("star-preview-card")
+            .graphicsLayer {
+                val p = reveal.value
+                alpha = p
+                translationY = (1f - p) * 6f * densityPx
+            }
+            .clip(shape)
+            .background(colors.surfaceSheet)
+            .border(stardustHairline(), colors.hairlineStrong, shape)
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClick = {},
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isMotif) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(StarMarkerArcs.motifColorFor(colors)),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = node.shortTitle.ifEmpty { "未命名" },
+                style = StardustType.bodyCompact,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = buildString {
+                    append("Lv.")
+                    append(node.sizeLevel)
+                    append(" · ")
+                    append(node.descendantCount)
+                    append(" 后代 · ")
+                    append(statusConfig.displayNameForStar(node.id, node.status))
+                    if (isMotif) append(" · 母题")
+                },
+                style = StardustType.numericMeta,
+                color = colors.textMuted,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        Text(
+            text = previewText,
+            style = StardustType.bodyCompact,
+            color = colors.textSecondary,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (!readOnlyHint.isNullOrBlank()) {
+            InlineNote(
+                text = readOnlyHint,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ActionButton(text = "收起", onClick = onDismiss)
+            Spacer(modifier = Modifier.weight(1f))
+            if (onEdit != null) {
+                ActionButton(text = "编辑", onClick = onEdit)
+            }
+        }
+    }
+}
+
+/**
  * S2b detail drawer. Pure flat presentation: no blur, no emoji, no glow.
  * Every edit goes through the Room repository so timestamps / version follow
  * the GATE1_PLAN transaction rules (including the pure-reignite exception).
@@ -192,13 +371,45 @@ internal fun StarDetailDialog(
     onRequestDelete: () -> Unit,
     onRestoreAuto: () -> Unit,
     onReignited: () -> Unit = {},
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
+    motifIds: Set<String> = emptySet(),
+    onToggleMotif: ((String) -> Boolean)? = null,
+    onSelectStar: ((String) -> Unit)? = null,
+    onSelectCustomStatus: ((starId: String, customStatusId: String?) -> Boolean)? = null,
+    motionEnabled: Boolean = true,
 ) {
+    val activeCustomStatus = remember(statusConfig, star.id) {
+        statusConfig.customStatusForStar(star.id)
+    }
     val colors = StardustTheme.colors
+    val densityPx = LocalDensity.current.density
+    val reveal = remember(star.id, motionEnabled) { Animatable(if (motionEnabled) 0f else 1f) }
+    LaunchedEffect(star.id, motionEnabled) {
+        if (!motionEnabled) {
+            reveal.snapTo(1f)
+        } else {
+            reveal.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = StardustMotionSpec.SheetShift,
+                    easing = StardustMotionSpec.Detent,
+                ),
+            )
+        }
+    }
     val scope = rememberCoroutineScope()
     var draftContent by remember(star.id) { mutableStateOf(star.content) }
     var message by remember(star.id) { mutableStateOf<String?>(null) }
+    var motifError by remember(star.id) { mutableStateOf<String?>(null) }
     var pickerOpen by remember(star.id) { mutableStateOf(false) }
     var parentError by remember(star.id) { mutableStateOf<String?>(null) }
+    val isMotif = star.id in motifIds
+    val peerMotifNodes = remember(snapshot, motifIds, star.id) {
+        motifIds.asSequence()
+            .filter { it != star.id }
+            .mapNotNull { snapshot.byId[it] }
+            .toList()
+    }
     val descendantIds = remember(snapshot, star.id) {
         snapshot.outlineRowsFor(star.id).map { it.id }.toSet()
     }
@@ -211,6 +422,11 @@ internal fun StarDetailDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    val p = reveal.value
+                    alpha = p
+                    translationY = (1f - p) * 6f * densityPx
+                }
                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .background(colors.surfaceSheet)
                 .border(stardustHairline(), colors.hairlineStrong, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
@@ -227,7 +443,7 @@ internal fun StarDetailDialog(
                 ActionButton(text = "关闭", onClick = onDismiss)
             }
             InlineNote(
-                "Lv.${node.sizeLevel} · ${node.descendantCount} 个后代 · 深度 ${node.depth} · ${starStatusLabel(node.status)}",
+                "Lv.${node.sizeLevel} · ${node.descendantCount} 个后代 · 深度 ${node.depth} · ${activeCustomStatus?.name ?: starStatusLabel(node.status, statusConfig)}",
                 modifier = Modifier.padding(top = 4.dp),
             )
 
@@ -312,18 +528,113 @@ internal fun StarDetailDialog(
             }
 
             SectionLabel("状态")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (status in StarStatus.entries) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (status in statusConfig.order) {
                     ChoiceChip(
-                        label = starStatusLabel(status),
-                        selected = star.status == status,
+                        label = starStatusLabel(status, statusConfig),
+                        selected = activeCustomStatus == null && star.status == status,
+                        dot = statusConfig.statusColor(status),
                         onClick = {
                             scope.launch {
                                 starRepository.setStatus(star.id, status, clock.nowMillis())
+                                onSelectCustomStatus?.invoke(star.id, null)
                                 if (status != StarStatus.LANDED) message = "已回退状态并清空落地时间"
                             }
                         },
                     )
+                }
+                for (custom in statusConfig.customStatuses) {
+                    ChoiceChip(
+                        label = custom.name,
+                        selected = activeCustomStatus?.id == custom.id,
+                        dot = parseCategoryColorHex(custom.colorHex) ?: statusConfig.statusColor(custom.baseStatus),
+                        onClick = {
+                            scope.launch {
+                                starRepository.setStatus(star.id, custom.baseStatus, clock.nowMillis())
+                                val ok = onSelectCustomStatus?.invoke(star.id, custom.id) ?: true
+                                message = if (ok) {
+                                    "已标记为「${custom.name}」（兼容${starStatusLabel(custom.baseStatus, statusConfig)}）"
+                                } else {
+                                    "自定义状态保存失败，已保持原状"
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+
+            if (onToggleMotif != null) {
+                SectionLabel("母题")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ChoiceChip(
+                        label = if (isMotif) "已标母题" else "标记母题",
+                        selected = isMotif,
+                        dot = StarMarkerArcs.motifColorFor(colors),
+                        onClick = {
+                            val ok = onToggleMotif(star.id)
+                            if (ok) {
+                                motifError = null
+                                message = if (isMotif) "已取消母题标记" else "已设为母题，双页显示下半弧形"
+                            } else {
+                                motifError = "母题保存失败，已保持原状"
+                            }
+                        },
+                    )
+                    if (isMotif) {
+                        Text(
+                            text = "发散 ${node.descendantCount} 后代",
+                            style = StardustType.numericMeta,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+                if (motifError != null) {
+                    Text(
+                        text = motifError!!,
+                        style = StardustType.numericMeta,
+                        color = colors.dangerText,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                } else {
+                    InlineNote(
+                        if (isMotif) {
+                            if (peerMotifNodes.isEmpty()) {
+                                "下半弧形已同步至主星图与专注页；选中时高亮发散分支"
+                            } else {
+                                "下半弧形已同步；选中时高亮发散分支并呼应其余 ${peerMotifNodes.size} 颗母题星"
+                            }
+                        } else {
+                            "标记后在主星图与专注页同步显示下半弧形，仅存本机偏好（不改数据库）"
+                        },
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (isMotif && peerMotifNodes.isNotEmpty() && onSelectStar != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (peer in peerMotifNodes) {
+                            ChoiceChip(
+                                label = peer.shortTitle.ifEmpty { "未命名" },
+                                selected = false,
+                                dot = StarMarkerArcs.motifColorFor(colors),
+                                onClick = { onSelectStar(peer.id) },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -597,6 +908,7 @@ internal fun StarOutlineScreen(
     rootId: String,
     onBack: () -> Unit,
     onSelect: (String) -> Unit,
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
 ) {
     BackHandler(onBack = onBack)
     val colors = StardustTheme.colors
@@ -660,7 +972,7 @@ internal fun StarOutlineScreen(
                         modifier = Modifier.weight(1f),
                     )
                     if (node != null) {
-                        InlineNote("${starStatusLabel(node.status)}${if (row.hasChildren) " · ${node.descendantCount} 后代" else ""}")
+                        InlineNote("${starStatusLabel(node.status, statusConfig)}${if (row.hasChildren) " · ${node.descendantCount} 后代" else ""}")
                     }
                 }
             }

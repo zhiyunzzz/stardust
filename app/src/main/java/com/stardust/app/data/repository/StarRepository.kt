@@ -2,6 +2,7 @@ package com.stardust.app.data.repository
 
 import androidx.room.withTransaction
 import com.stardust.app.core.debug.DebugSeedPlanner
+import com.stardust.app.data.StarNotFoundException
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
@@ -106,6 +107,38 @@ class StarRepository(private val db: StardustDatabase) {
     ): StarEntity? {
         if (!starDao.moveStar(id, newParentId, expectedVersion, now)) return null
         return starDao.getById(id)
+    }
+
+    /**
+     * Drop-attach write: re-parent and stamp manual coordinates atomically.
+     *
+     * Reuses [com.stardust.app.data.local.StarDao.moveStar] for cycle checks and
+     * optimistic locking, then stamps the position in the same Room transaction.
+     * A stale [expectedVersion] (or a missing star) returns null without writing
+     * either column. Cycle/missing-parent errors propagate before any write.
+     * Undo is another forward call with the old parent, coordinates and manual
+     * flag; versions never move backwards.
+     */
+    suspend fun moveAndPlaceStar(
+        id: String,
+        newParentId: String?,
+        expectedVersion: Int?,
+        posX: Double,
+        posY: Double,
+        isManualPos: Boolean,
+        now: Long,
+    ): StarEntity? = db.withTransaction {
+        val before = starDao.getById(id) ?: return@withTransaction null
+        if (expectedVersion != null && before.version != expectedVersion) {
+            return@withTransaction null
+        }
+        if (!starDao.moveStar(id, newParentId, expectedVersion, now)) {
+            return@withTransaction null
+        }
+        if (starDao.updatePosition(id, posX, posY, isManualPos, now) <= 0) {
+            throw StarNotFoundException(id)
+        }
+        starDao.getById(id)
     }
 
     /** Pure reignite: only `last_interacted_at` changes. */

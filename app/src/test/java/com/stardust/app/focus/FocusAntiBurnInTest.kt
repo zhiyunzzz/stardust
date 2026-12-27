@@ -76,4 +76,73 @@ class FocusAntiBurnInTest {
             FocusAntiBurnIn.clampShift(4f, -4f, motionEnabled = false),
         )
     }
+
+    @Test
+    fun shiftForElapsed_holdsThroughAnEnteringNightVisionTransitionAcrossATick() {
+        val start = 44_900L
+        val duration = 320L
+        val before = FocusAntiBurnIn.shiftFor(0L, motionEnabled = true)
+        val after = FocusAntiBurnIn.shiftFor(1L, motionEnabled = true)
+
+        assertEquals(
+            before,
+            FocusAntiBurnIn.shiftForElapsed(45_000L, true, start, duration),
+        )
+        // Inclusive start, exclusive end: the last frozen millisecond is 45_219.
+        assertEquals(
+            before,
+            FocusAntiBurnIn.shiftForElapsed(45_219L, true, start, duration),
+        )
+        assertEquals(
+            after,
+            FocusAntiBurnIn.shiftForElapsed(45_220L, true, start, duration),
+        )
+    }
+
+    @Test
+    fun shiftForElapsed_usesTheLeavingWindowLengthAtTheNextTick() {
+        val start = 89_900L
+        val duration = 240L
+        val previous = FocusAntiBurnIn.shiftFor(1L, motionEnabled = true)
+        val next = FocusAntiBurnIn.shiftFor(2L, motionEnabled = true)
+
+        assertEquals(
+            previous,
+            FocusAntiBurnIn.shiftForElapsed(90_000L, true, start, duration),
+        )
+        assertEquals(
+            previous,
+            FocusAntiBurnIn.shiftForElapsed(90_139L, true, start, duration),
+        )
+        assertEquals(
+            next,
+            FocusAntiBurnIn.shiftForElapsed(90_140L, true, start, duration),
+        )
+    }
+
+    @Test
+    fun shiftForElapsed_doesNotRewindWhenTheTransitionIsBeforeTheNextTick() {
+        val start = 45_500L
+        val duration = 320L
+        val current = FocusAntiBurnIn.shiftFor(1L, motionEnabled = true)
+
+        assertEquals(current, FocusAntiBurnIn.shiftForElapsed(45_600L, true, start, duration))
+        assertEquals(current, FocusAntiBurnIn.shiftForElapsed(45_820L, true, start, duration))
+    }
+
+    @Test
+    fun shiftForElapsed_respectsDisabledMotionAndLooksNormalOutsideTheWindow() {
+        assertEquals(
+            FocusShift(0f, 0f),
+            FocusAntiBurnIn.shiftForElapsed(45_000L, false, 44_900L, 320L),
+        )
+        assertEquals(
+            FocusAntiBurnIn.shiftFor(2L, motionEnabled = true),
+            FocusAntiBurnIn.shiftForElapsed(90_000L, true, 89_700L, 240L),
+        )
+        assertEquals(
+            FocusAntiBurnIn.shiftFor(1L, motionEnabled = true),
+            FocusAntiBurnIn.shiftForElapsed(45_000L, true, null, 0L),
+        )
+    }
 }

@@ -24,6 +24,15 @@ object FocusExitGesture {
     /** Hold duration before the escape confirmation opens (0.8–1.2s window). */
     const val LONG_PRESS_MS = 900L
 
+    /** Quiet lead-in of the hold hint before its brightness sweep begins. */
+    const val LONG_PRESS_SILENT_MS = 340L
+
+    /** Exit-hint alpha while no hold is in progress (and after it settles). */
+    const val LONG_PRESS_HINT_REST = 0.62f
+
+    /** Exit-hint alpha after the 500ms sweep and through the 60ms lock. */
+    const val LONG_PRESS_HINT_PEAK = 0.90f
+
     /** Upward travel that commits the swipe gesture. */
     const val SWIPE_UP_DP = 96f
 

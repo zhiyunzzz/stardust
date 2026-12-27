@@ -67,11 +67,36 @@
     }));
   }
 
+  function updatePinAddressHint() {
+    var host = String(window.location.hostname || '').toLowerCase();
+    var hint = byId('pin-address-hint');
+    var message = '';
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+      message = '当前是本机回环地址，它指向正在打开网页的电脑，不是手机。请改用手机端设置页显示的 http://<局域网IP>:<端口>。';
+    } else {
+      var parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+      if (parts) {
+        var octets = [Number(parts[1]), Number(parts[2]), Number(parts[3]), Number(parts[4])];
+        var valid = octets.every(function (n) { return n >= 0 && n <= 255; });
+        var a = octets[0];
+        var b = octets[1];
+        var privateLan = valid && (a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31));
+        if (!privateLan) {
+          message = '当前地址不是局域网私网地址，手机与电脑可能不在同一网段。请核对手机端设置页显示的 http://<局域网IP>:<端口>。';
+        }
+      }
+    }
+    hint.textContent = message;
+    hint.hidden = !message;
+  }
+
   function showPinView(errorText) {
     stopSse();
     byId('workbench-view').hidden = true;
     byId('pin-view').hidden = false;
     byId('pin-host-label').textContent = window.location.host;
+    updatePinAddressHint();
+    byId('pin-network-hint').hidden = true;
     var input = byId('pin-input');
     var err = byId('pin-error');
     if (errorText) {
@@ -714,6 +739,7 @@
         connectSse();
       } catch (err) {
         showPinView('无法连接局域网工作台，请确认手机端服务仍在运行');
+        byId('pin-network-hint').hidden = false;
       } finally {
         submitBtn.disabled = false;
       }

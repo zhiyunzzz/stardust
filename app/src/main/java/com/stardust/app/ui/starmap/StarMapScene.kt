@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.stardust.app.core.status.StarStatusConfig
+import com.stardust.app.core.status.StarStatusIcon
 import com.stardust.app.core.theme.StarGlyphShape
 import com.stardust.app.core.theme.StarLinePattern
 import com.stardust.app.core.theme.StarfieldParams
@@ -33,6 +36,99 @@ const val LINK_ENDPOINT_GAP_DP: Float = 3f
 /** Shared by glyph drawing and endpoint trimming so the crosshair bounds agree. */
 const val STAR_CROSSHAIR_ARM_FACTOR: Float = 1.35f
 const val STAR_CROSSHAIR_GAP_FACTOR: Float = 0.35f
+
+/**
+ * Shared marker-arc geometry and colour/emphasis rules for both the main star
+ * map and the focus stage.
+ *
+ * - Upper arc (`-134°.. -46°`, centred at `-90°`): shown for every star that has a
+ *   persisted maturity status; both arcs now share the cold silver-white ink.
+ * - Lower arc (`+46°.. +134°`, centred at `+90°`): motif mark.
+ *
+ * Both arcs sit on the exact same radius outside the glyph and use the same
+ * hairline width (max of 1 physical px and 0.5dp), Butt caps and zero bounce.
+ */
+object StarMarkerArcs {
+    const val MARKER_GAP_DP: Float = 3.25f
+    const val HAIRLINE_MIN_DP: Float = 0.5f
+
+    const val UPPER_CENTER_ANGLE_DEG: Float = -90f
+    const val UPPER_SWEEP_ANGLE_DEG: Float = 88f
+    const val UPPER_START_ANGLE_DEG: Float = UPPER_CENTER_ANGLE_DEG - UPPER_SWEEP_ANGLE_DEG / 2f
+
+    const val LOWER_CENTER_ANGLE_DEG: Float = 90f
+    const val LOWER_SWEEP_ANGLE_DEG: Float = 88f
+    const val LOWER_START_ANGLE_DEG: Float = LOWER_CENTER_ANGLE_DEG - LOWER_SWEEP_ANGLE_DEG / 2f
+
+    /** Cold silver-white marker ink shared by both arcs; night vision still maps it into the red band. */
+    val MOTIF_COLOR: Color = StarSpectrum.Uncategorized
+
+    fun markerRadiusPx(glyphRadiusPx: Float, densityPx: Float): Float =
+        glyphRadiusPx + MARKER_GAP_DP * densityPx
+
+    fun strokeWidthWorldPx(hairlinePx: Float, densityPx: Float, scale: Float): Float {
+        val safeScale = scale.coerceAtLeast(0.01f)
+        val screenWidth = max(hairlinePx, HAIRLINE_MIN_DP * densityPx)
+        return screenWidth / safeScale
+    }
+
+    /** Symmetric start/sweep for the lower motif arc during monotonic reveal/retract. */
+    fun lowerArcAngles(fraction: Float): Pair<Float, Float> {
+        val f = fraction.coerceIn(0f, 1f)
+        val sweep = LOWER_SWEEP_ANGLE_DEG * f
+        return (LOWER_CENTER_ANGLE_DEG - sweep / 2f) to sweep
+    }
+
+    /** Maps the motif arc colour through the night-vision curve without tinting page chrome. */
+    fun motifColorFor(palette: StardustPalette): Color {
+        val nightBlend = palette.starNightBlend.coerceIn(0f, 1f)
+        return when {
+            palette.isNightVision -> nightVisionStarColor(MOTIF_COLOR)
+            nightBlend > 0f -> lerp(MOTIF_COLOR, nightVisionStarColor(MOTIF_COLOR), nightBlend)
+            else -> MOTIF_COLOR
+        }
+    }
+
+    /**
+     * Computes a star's visual alpha multiplier across idle (e.g. dimmed focus
+     * backdrop) and active selection states, interpolating monotonically by
+     * [selectionProgress] (0 = idle, 1 = selected).
+     */
+    fun resolveStarEmphasis(
+        starId: String,
+        selectedBranchIds: Set<String>,
+        peerMotifIds: Set<String>,
+        selectionProgress: Float,
+        idleAlpha: Float,
+        unselectedAlpha: Float,
+        peerMotifAlpha: Float = 0.72f,
+    ): Float {
+        val idle = idleAlpha.coerceIn(0f, 1f)
+        val p = selectionProgress.coerceIn(0f, 1f)
+        if (selectedBranchIds.isEmpty() || p <= 0f) return idle
+        val target = when (starId) {
+            in selectedBranchIds -> 1f
+            in peerMotifIds -> peerMotifAlpha.coerceIn(0f, 1f)
+            else -> unselectedAlpha.coerceIn(0f, 1f)
+        }
+        return (idle + (target - idle) * p).coerceIn(0f, 1f)
+    }
+
+    /** Computes a tree link's visual alpha multiplier matching [resolveStarEmphasis]. */
+    fun resolveEdgeEmphasis(
+        edgeSelected: Boolean,
+        hasSelection: Boolean,
+        selectionProgress: Float,
+        idleAlpha: Float,
+        unselectedAlpha: Float,
+    ): Float {
+        val idle = idleAlpha.coerceIn(0f, 1f)
+        val p = selectionProgress.coerceIn(0f, 1f)
+        if (!hasSelection || p <= 0f) return idle
+        val target = if (edgeSelected) 1f else unselectedAlpha.coerceIn(0f, 1f)
+        return (idle + (target - idle) * p).coerceIn(0f, 1f)
+    }
+}
 
 /** Primary = direct child of a root; every deeper parent link is secondary. */
 enum class StarMapEdgeTier { PRIMARY, SECONDARY }
@@ -111,6 +207,17 @@ data class StarGlyph(
     val radiusPx: Float,
     /** Multiplies the whole glyph's alpha (1 = full, floor = dormant). */
     val dimBrightness: Float,
+    /**
+     * Flat status colour mark in the main star map. Null keeps the shared
+     * renderer (focus stage / replay) unchanged; shape still encodes status.
+     */
+    val statusColor: Color? = null,
+    /** Whether this star carries a motif mark (shared lower arc on both pages). */
+    val isMotif: Boolean = false,
+    /** Resolved lower-arc colour for motif stars, already mapped for night vision. */
+    val motifColor: Color? = null,
+    /** Optional icon override from status preferences (`DOT` / `RING` / `CORE_RING`). */
+    val iconOverride: StarStatusIcon? = null,
 )
 
 /**
@@ -176,32 +283,46 @@ fun parseCategoryColorHex(hex: String): Color? {
     )
 }
 
+/** Resolves the user's status colour swatch for chips, markers and the main map. */
+fun StarStatusConfig.statusColor(status: StarStatus): Color =
+    parseCategoryColorHex(colorHex(status)) ?: StarSpectrum.Uncategorized
+
 /**
- * Category id → themed mineral colour. Categories follow the same canonical
- * order as the DAO (sortOrder, createdAt, id) and consume
- * [StardustPalette.starMinerals] in sequence, cycling for extra categories.
- * The Room `colorHex` stays a category-picker swatch only; it never colours
- * star-map glyphs, so every theme preset recolours the constellation.
+ * Category id → star colour. A valid Room `colorHex` is the first choice so
+ * the picker swatch and the star always agree. Missing or malformed values
+ * follow the DAO order (sortOrder, createdAt, id) through
+ * [StardustPalette.starMinerals], cycling for extra categories.
+ *
+ * During a night-vision transition the stored colour is interpolated toward
+ * its red-spectrum mapping; [starColorFor] then applies the final curve once
+ * when [StardustPalette.isNightVision] is true.
  */
 fun categoryColorMap(
     categories: List<CategoryEntity>,
     palette: StardustPalette,
 ): Map<String, Color> {
     val minerals = palette.starMinerals
-    if (minerals.isEmpty()) return emptyMap()
+    val nightBlend = palette.starNightBlend.coerceIn(0f, 1f)
     val ordered = categories.sortedWith(
         compareBy<CategoryEntity>({ it.sortOrder }, { it.createdAt }, { it.id }),
     )
     return buildMap {
         ordered.forEachIndexed { index, category ->
-            put(category.id, minerals[index % minerals.size])
+            val stored = parseCategoryColorHex(category.colorHex)
+            val resolved = when {
+                stored == null -> minerals.takeIf { it.isNotEmpty() }?.let { it[index % it.size] }
+                palette.isNightVision -> stored
+                nightBlend > 0f -> lerp(stored, nightVisionStarColor(stored), nightBlend)
+                else -> stored
+            }
+            if (resolved != null) put(category.id, resolved)
         }
     }
 }
 
 /**
- * Resolves one star's colour: its category mineral tint, or uncategorised
- * silver (#D8DCE4) when the id is null/unknown. Night vision maps the result
+ * Resolves one star's colour: its category tint, or uncategorised
+ * silver (#D8DCE4) when the id is null/unknown. Night vision maps the final
  * through the documented red-vision luminance curve.
  */
 fun starColorFor(
@@ -226,14 +347,21 @@ fun buildStarMapScene(
     palette: StardustPalette,
     densityPx: Float,
     params: StarfieldParams = StarfieldParams.Default,
+    statusColors: Map<StarStatus, Color> = emptyMap(),
+    motifIds: Set<String> = emptySet(),
+    statusIcons: Map<StarStatus, StarStatusIcon> = emptyMap(),
+    customStarVisuals: Map<String, Pair<Color, StarStatusIcon>> = emptyMap(),
 ): StarMapScene {
     val density = densityPx.coerceAtLeast(0.1f)
     val colorMap = categoryColorMap(categories, palette)
+    val motifArcColor = if (motifIds.isEmpty()) null else StarMarkerArcs.motifColorFor(palette)
     val glyphsById = HashMap<String, StarGlyph>(snapshot.nodes.size)
     val stars = snapshot.nodes.map { node ->
         val color = starColorFor(node.categoryId, colorMap, palette)
         val world = Offset(node.posX * density, node.posY * density)
         val radius = max(node.effectiveRadiusDp * density, 1f)
+        val isMotif = node.id in motifIds
+        val customVisual = customStarVisuals[node.id]
         val glyph = StarGlyph(
             node = node,
             world = world,
@@ -241,6 +369,10 @@ fun buildStarMapScene(
             shape = node.status.glyphShape(params.geometry),
             radiusPx = radius,
             dimBrightness = node.dimBrightness.coerceIn(0f, 1f),
+            statusColor = customVisual?.first ?: statusColors[node.status],
+            isMotif = isMotif,
+            motifColor = if (isMotif) motifArcColor else null,
+            iconOverride = customVisual?.second ?: statusIcons[node.status],
         )
         glyphsById[node.id] = glyph
         glyph
@@ -328,7 +460,7 @@ fun buildStarMapScene(
 
 /** Radius from the glyph centre to its outer drawn extent, plus the link gap. */
 private fun linkEndpointInsetPx(glyph: StarGlyph, gapPx: Float): Float {
-    val extent = if (glyph.shape == StarGlyphShape.CROSSHAIR) {
+    val extent = if (glyph.iconOverride == null && glyph.shape == StarGlyphShape.CROSSHAIR) {
         glyph.radiusPx * STAR_CROSSHAIR_ARM_FACTOR
     } else {
         glyph.radiusPx

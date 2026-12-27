@@ -3,6 +3,12 @@ package com.stardust.app
 import android.content.Context
 import android.os.SystemClock
 import com.stardust.app.core.capture.QuickCaptureDraftStore
+import com.stardust.app.core.entry.SharedPreferencesTileIconStore
+import com.stardust.app.core.entry.TileIconPreferences
+import com.stardust.app.core.motif.SharedPreferencesStarMotifStore
+import com.stardust.app.core.motif.StarMotifPreferences
+import com.stardust.app.core.status.SharedPreferencesStarStatusStore
+import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.theme.ThemeDefaults
 import com.stardust.app.core.theme.ThemeFileStore
 import com.stardust.app.core.theme.ThemeRepository
@@ -70,6 +76,21 @@ class AppContainer(
             defaults = themeDefaults,
             store = ThemeFileStore(File(appContext.filesDir, "theme"), themeDefaults),
         )
+    }
+
+    /** Display-only status names, hues and order; persisted separately from Room. */
+    val statusPreferences: StarStatusPreferences by lazy {
+        StarStatusPreferences(SharedPreferencesStarStatusStore(appContext))
+    }
+
+    /** Motif-marked star IDs; persisted in independent SharedPreferences without Room changes. */
+    val motifPreferences: StarMotifPreferences by lazy {
+        StarMotifPreferences(SharedPreferencesStarMotifStore(appContext))
+    }
+
+    /** Control-center tile icon choice; persisted outside Room and independent of desktop shortcuts. */
+    val tileIconPreferences: TileIconPreferences by lazy {
+        TileIconPreferences(SharedPreferencesTileIconStore(appContext))
     }
 
     private val focusPrefsStore by lazy { appContext.focusPrefsStore() }

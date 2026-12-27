@@ -46,6 +46,7 @@ import androidx.core.graphics.toColorInt
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
+import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.ui.components.StardustIcon
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.icons.StardustIcons
@@ -53,6 +54,7 @@ import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.ChoiceChip
 import com.stardust.app.ui.starmap.InlineNote
 import com.stardust.app.ui.starmap.SheetCard
+import com.stardust.app.ui.starmap.statusColor
 import com.stardust.app.ui.starmap.starStatusLabel
 import com.stardust.app.ui.theme.StarSpectrum
 import com.stardust.app.ui.theme.StardustTheme
@@ -78,6 +80,7 @@ fun StarExplorerScreen(
     onOpenStar: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenTimelapse: () -> Unit = {},
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
 ) {
     val colors = StardustTheme.colors
     val icons = StardustIcons
@@ -267,10 +270,11 @@ fun StarExplorerScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        StarStatus.entries.forEach { status ->
+                        statusConfig.order.forEach { status ->
                             ChoiceChip(
-                                label = starStatusLabel(status),
+                                label = starStatusLabel(status, statusConfig),
                                 selected = status in selectedStatuses,
+                                dot = statusConfig.statusColor(status),
                                 onClick = {
                                     selectedStatuses = if (status in selectedStatuses) {
                                         selectedStatuses - status
@@ -330,6 +334,7 @@ fun StarExplorerScreen(
                         star = star,
                         category = star.categoryId?.let(categoryById::get),
                         canPickAnother = filteredStars.size > 1,
+                        statusConfig = statusConfig,
                         onOpen = { onOpenStar(star.id) },
                         onPickAnother = {
                             spotlightId = StarExplorerPolicy.pickRandom(filteredStars)?.id
@@ -404,12 +409,14 @@ fun StarExplorerScreen(
                             StarTimelineRow(
                                 star = row.star,
                                 category = row.star.categoryId?.let(categoryById::get),
+                                statusConfig = statusConfig,
                                 onClick = { onOpenStar(row.star.id) },
                             )
                         } else {
                             StarForestRow(
                                 row = row,
                                 category = row.star.categoryId?.let(categoryById::get),
+                                statusConfig = statusConfig,
                                 onClick = { onOpenStar(row.star.id) },
                                 onToggle = {
                                     collapsed = if (row.star.id in collapsed) {
@@ -434,6 +441,7 @@ private fun SpotlightCard(
     star: StarEntity,
     category: CategoryEntity?,
     canPickAnother: Boolean,
+    statusConfig: StarStatusConfig,
     onOpen: () -> Unit,
     onPickAnother: () -> Unit,
 ) {
@@ -459,7 +467,16 @@ private fun SpotlightCard(
                 style = StardustType.pageTitle,
                 color = colors.textPrimary,
             )
-            InlineNote(metaLine(star, category))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(statusConfig.statusColor(star.status)),
+                )
+                Spacer(Modifier.width(6.dp))
+                InlineNote(metaLine(star, category, statusConfig))
+            }
             if (star.content.isNotBlank() && star.content.trim() != rowTitle(star)) {
                 Text(
                     text = star.content.trim(),
@@ -491,6 +508,7 @@ private fun SpotlightCard(
 private fun StarTimelineRow(
     star: StarEntity,
     category: CategoryEntity?,
+    statusConfig: StarStatusConfig,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
@@ -520,8 +538,15 @@ private fun StarTimelineRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(statusConfig.statusColor(star.status)),
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = starStatusLabel(star.status),
+                    text = starStatusLabel(star.status, statusConfig),
                     style = StardustType.numericMeta,
                     color = colors.textSecondary,
                 )
@@ -552,6 +577,7 @@ private fun StarTimelineRow(
 private fun StarForestRow(
     row: StarExplorerRow,
     category: CategoryEntity?,
+    statusConfig: StarStatusConfig,
     onClick: () -> Unit,
     onToggle: () -> Unit,
 ) {
@@ -603,13 +629,22 @@ private fun StarForestRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = metaLine(row.star, category),
-                style = StardustType.numericMeta,
-                color = colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(statusConfig.statusColor(row.star.status)),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = metaLine(row.star, category, statusConfig),
+                    style = StardustType.numericMeta,
+                    color = colors.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -619,8 +654,12 @@ private fun rowTitle(star: StarEntity): String =
         ?.takeIf { it.isNotEmpty() }
         ?: "未命名星点"
 
-private fun metaLine(star: StarEntity, category: CategoryEntity?): String =
-    "${starStatusLabel(star.status)} · ${category?.name ?: "未分类"} · ${formatDate(star.lastInteractedAt)}"
+private fun metaLine(
+    star: StarEntity,
+    category: CategoryEntity?,
+    statusConfig: StarStatusConfig,
+): String =
+    "${starStatusLabel(star.status, statusConfig)} · ${category?.name ?: "未分类"} · ${formatDate(star.lastInteractedAt)}"
 
 private fun formatDate(millis: Long): String = RowDateFormatter.format(Instant.ofEpochMilli(millis))
 

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Control-center capture tile, option "memo_star": dog-eared memo sheet (2.0 stroke), upper-right fold crease, one solid dot (r=2.2) centered on the sheet. Monochrome white for the system tile tint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="30dp"
+    android:height="30dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Sheet outline with the top-right corner folded away. -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.7,3 H15.4 L21,8.6 V18.3 A2.7,2.7 0 0,1 18.3,21 H5.7 A2.7,2.7 0 0,1 3,18.3 V5.7 A2.7,2.7 0 0,1 5.7,3 Z" />
+    <!-- Fold crease joining the two ends of the cut corner. -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M15.4,3 V8.6 H21" />
+    <!-- Solid dot (r=2.2) centered on the sheet. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9.80,12.00 A2.2,2.2 0 1,1 14.20,12.00 A2.2,2.2 0 1,1 9.80,12.00 Z" />
+</vector>

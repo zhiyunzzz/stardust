@@ -114,6 +114,7 @@ internal fun paletteFromThemeSpec(spec: ThemeSpec, nightVision: Boolean): Stardu
         link = link,
         starUncategorized = parseSpecColor(spec.string("palette.stars.uncategorized")),
         starMinerals = spec.stringList("palette.stars.minerals").map(::parseSpecColor),
+        starNightBlend = if (nightVision) 1f else 0f,
     )
 }
 
