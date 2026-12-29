@@ -11,6 +11,8 @@ data class QuickCaptureDraft(
     val categoryId: String? = null,
     val parentId: String? = null,
     val status: StarStatus = StarStatus.RAW,
+    val isMother: Boolean = false,
+    val isWhisper: Boolean = false,
 ) {
     val trimmedContent: String get() = content.trim()
 }

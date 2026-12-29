@@ -240,6 +240,7 @@ internal fun FocusPreflightScreen(
     systemMode: StarfieldSystemMode = StarfieldSystemMode(animatorEnabled = true, powerSaveMode = false),
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
     inspectedStarId: String? = null,
     onInspectStar: (String?) -> Unit = {},
     onToggleMotif: ((String) -> Boolean)? = null,
@@ -329,6 +330,7 @@ internal fun FocusPreflightScreen(
                 selectedStarId = inspectedStarId,
                 motifIds = motifIds,
                 peerMotifIds = divergence?.peerMotifIds.orEmpty(),
+                whisperIds = whisperIds,
                 idleStarAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
                 idleEdgeAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
                 unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,
@@ -542,8 +544,10 @@ internal fun FocusActiveScreen(
     stars: List<StarEntity> = emptyList(),
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
     inspectedStarId: String? = null,
     onInspectStar: (String?) -> Unit = {},
+    onBlankTap: (() -> Unit)? = null,
     onToggleMotif: ((String) -> Boolean)? = null,
     onOpenStarDetail: ((String) -> Unit)? = null,
 ) {
@@ -609,6 +613,7 @@ internal fun FocusActiveScreen(
     val currentSize by rememberUpdatedState(activeSize)
     val currentInspected by rememberUpdatedState(inspectedStarId)
     val currentOnInspect by rememberUpdatedState(onInspectStar)
+    val currentOnBlankTap by rememberUpdatedState(onBlankTap)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -700,7 +705,11 @@ internal fun FocusActiveScreen(
                         }
                         if (!tracker.longPressActive) settleHint()
                         // A short tap inspects the star under the finger (or
-                        // dismisses the preview card on empty sky).
+                        // dismisses the preview card on empty sky). A tap on
+                        // truly empty sky with no preview opens the lightweight
+                        // capture entry; long-press and swipe-up exit stay
+                        // untouched, and the top/bottom chrome guards still
+                        // keep the buttons' hot zones isolated.
                         if (released && shortTapCandidate && !tracker.triggered && !releaseConsumed) {
                             val topGuardPx = 64f * densityPx
                             val bottomGuardPx = currentSize.height - 84f * densityPx
@@ -718,6 +727,8 @@ internal fun FocusActiveScreen(
                                     currentOnInspect(if (hitId == currentInspected) null else hitId)
                                 } else if (currentInspected != null) {
                                     currentOnInspect(null)
+                                } else {
+                                    currentOnBlankTap?.invoke()
                                 }
                             }
                         }
@@ -758,6 +769,7 @@ internal fun FocusActiveScreen(
                 selectedStarId = inspectedStarId,
                 motifIds = motifIds,
                 peerMotifIds = divergence.peerMotifIds,
+                whisperIds = whisperIds,
                 idleStarAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
                 idleEdgeAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
                 unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,

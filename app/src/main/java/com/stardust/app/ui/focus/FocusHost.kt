@@ -49,10 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.stardust.app.core.capture.QuickCaptureDraftStore
+import com.stardust.app.core.roles.StarRolePreferences
 import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
+import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.focus.FocusAntiBurnIn
 import com.stardust.app.focus.FocusClockFormat
@@ -67,6 +70,7 @@ import com.stardust.app.focus.setFocusScreenDimmed
 import com.stardust.app.focus.startFocusLockTaskIfNeeded
 import com.stardust.app.focus.stopFocusLockTaskIfNeeded
 import com.stardust.app.ui.starmap.ActionButton
+import com.stardust.app.ui.starmap.QuickCaptureSheet
 import com.stardust.app.ui.starmap.StarRenderSnapshot
 import com.stardust.app.ui.starmap.StarfieldSystemMode
 import com.stardust.app.ui.theme.LocalStardustPalette
@@ -95,8 +99,11 @@ internal fun FocusHost(
     stars: List<StarEntity> = emptyList(),
     starRepository: StarRepository? = null,
     clock: AppClock? = null,
+    categoryRepository: CategoryRepository? = null,
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
+    rolePreferences: StarRolePreferences? = null,
+    whisperIds: Set<String> = emptySet(),
     onToggleMotif: ((String) -> Boolean)? = null,
 ) {
     val phase = state.phase
@@ -114,6 +121,11 @@ internal fun FocusHost(
     var dimmed by remember(active?.sessionId) { mutableStateOf(false) }
     var lockTaskActive by remember(active?.sessionId) { mutableStateOf(false) }
     var inspectedStarId by remember(active?.sessionId, phase) { mutableStateOf<String?>(null) }
+    // 秒记 uses its own draft store per focus session, so the main map sheet
+    // and the QuickCaptureActivity global draft are never touched.
+    val quickCaptureDraftStore = remember(active?.sessionId) { QuickCaptureDraftStore() }
+    var quickCaptureOpen by remember(active?.sessionId) { mutableStateOf(false) }
+    val canQuickCapture = starRepository != null && categoryRepository != null && clock != null
     // Drop inspection if the star disappears while a snapshot refreshes.
     LaunchedEffect(snapshot, inspectedStarId) {
         if (inspectedStarId != null && snapshot.byId[inspectedStarId] == null) {
@@ -328,6 +340,7 @@ internal fun FocusHost(
                     systemMode = systemMode,
                     statusConfig = statusConfig,
                     motifIds = motifIds,
+                    whisperIds = whisperIds,
                     inspectedStarId = inspectedStarId,
                     onInspectStar = { inspectedStarId = it },
                 )
@@ -363,11 +376,21 @@ internal fun FocusHost(
                             stars = stars,
                             statusConfig = statusConfig,
                             motifIds = motifIds,
+                            whisperIds = whisperIds,
                             inspectedStarId = inspectedStarId,
                             onInspectStar = { nextId ->
                                 lastInteractionElapsed = controller.nowElapsedMillis()
                                 dimmed = false
                                 inspectedStarId = nextId
+                            },
+                            onBlankTap = if (canQuickCapture) {
+                                {
+                                    lastInteractionElapsed = controller.nowElapsedMillis()
+                                    dimmed = false
+                                    quickCaptureOpen = true
+                                }
+                            } else {
+                                null
                             },
                         )
                         if (phase == FocusPhase.ESCAPE_CONFIRM) {
@@ -379,6 +402,33 @@ internal fun FocusHost(
                                 },
                                 onConfirm = { controller.confirmEndEarly() },
                                 confirming = false,
+                            )
+                        }
+                        if (
+                            phase == FocusPhase.ACTIVE &&
+                            quickCaptureOpen &&
+                            starRepository != null &&
+                            categoryRepository != null &&
+                            clock != null
+                        ) {
+                            QuickCaptureSheet(
+                                categories = categories,
+                                snapshot = snapshot,
+                                draftStore = quickCaptureDraftStore,
+                                starRepository = starRepository,
+                                categoryRepository = categoryRepository,
+                                clock = clock,
+                                onDismiss = { quickCaptureOpen = false },
+                                onSaved = {
+                                    quickCaptureOpen = false
+                                    inspectedStarId = null
+                                    controller.registerStarCreated()
+                                    lastInteractionElapsed = controller.nowElapsedMillis()
+                                    dimmed = false
+                                },
+                                statusConfig = statusConfig,
+                                compact = true,
+                                rolePreferences = rolePreferences,
                             )
                         }
                     }

@@ -50,6 +50,7 @@ fun QuickCaptureRoute(
             },
             modifier = modifier,
             statusConfig = statusConfig,
+            rolePreferences = container.rolePreferences,
         )
     }
 }

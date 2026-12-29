@@ -1754,6 +1754,7 @@ internal fun StarMapScreen(
                     categoryRepository = categoryRepository,
                     clock = clock,
                     statusConfig = statusConfig,
+                    rolePreferences = rolePreferences,
                     onDismiss = { quickCaptureOpen = false },
                     onSaved = { star ->
                         quickCaptureOpen = false
@@ -1779,8 +1780,13 @@ internal fun StarMapScreen(
                     categories = categories,
                     systemMode = systemMode,
                     stars = stars,
+                    starRepository = starRepository,
+                    categoryRepository = categoryRepository,
+                    clock = clock,
                     statusConfig = statusConfig,
                     motifIds = motifIds,
+                    rolePreferences = rolePreferences,
+                    whisperIds = whisperIds,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
