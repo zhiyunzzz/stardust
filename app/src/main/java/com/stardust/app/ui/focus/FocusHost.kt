@@ -59,7 +59,9 @@ import com.stardust.app.focus.FocusClockFormat
 import com.stardust.app.focus.FocusPhase
 import com.stardust.app.focus.FocusSessionController
 import com.stardust.app.focus.FocusShift
+import com.stardust.app.focus.FocusStatusIndicator
 import com.stardust.app.focus.FocusUiState
+import com.stardust.app.focus.isInLockTaskMode
 import com.stardust.app.focus.setFocusKeepScreenOn
 import com.stardust.app.focus.setFocusScreenDimmed
 import com.stardust.app.focus.startFocusLockTaskIfNeeded
@@ -110,6 +112,7 @@ internal fun FocusHost(
         mutableLongStateOf(controller.nowElapsedMillis())
     }
     var dimmed by remember(active?.sessionId) { mutableStateOf(false) }
+    var lockTaskActive by remember(active?.sessionId) { mutableStateOf(false) }
     var inspectedStarId by remember(active?.sessionId, phase) { mutableStateOf<String?>(null) }
     // Drop inspection if the star disappears while a snapshot refreshes.
     LaunchedEffect(snapshot, inspectedStarId) {
@@ -126,6 +129,7 @@ internal fun FocusHost(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         controller.onAppForegrounded()
         controller.refreshPreflight()
+        lockTaskActive = activity?.isInLockTaskMode() == true
     }
 
     BackHandler(enabled = phase != FocusPhase.IDLE) {
@@ -154,11 +158,15 @@ internal fun FocusHost(
     // settings, pressed Start, and the controller has entered ACTIVE.
     LaunchedEffect(phase, active?.sessionId) {
         when (phase) {
-            FocusPhase.ACTIVE -> activity?.startFocusLockTaskIfNeeded()
+            FocusPhase.ACTIVE -> {
+                activity?.startFocusLockTaskIfNeeded()
+                lockTaskActive = activity?.isInLockTaskMode() == true
+            }
             FocusPhase.ENDING, FocusPhase.SUMMARY -> {
                 activity?.setFocusScreenDimmed(false)
                 activity?.setFocusKeepScreenOn(false)
                 activity?.stopFocusLockTaskIfNeeded()
+                lockTaskActive = false
             }
             else -> Unit
         }
@@ -184,6 +192,7 @@ internal fun FocusHost(
             val now = controller.nowElapsedMillis()
             nowElapsed = now
             controller.tick()
+            lockTaskActive = activity?.isInLockTaskMode() == true
             val current = controller.state.value
             if (current.active?.sessionId != startedAt) break
             if (current.phase == FocusPhase.ACTIVE) {
@@ -350,6 +359,7 @@ internal fun FocusHost(
                             },
                             onRequestEscape = controller::requestEscapeConfirm,
                             shift = motionShift,
+                            lockTaskActive = lockTaskActive,
                             stars = stars,
                             statusConfig = statusConfig,
                             motifIds = motifIds,

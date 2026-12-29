@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +68,7 @@ import com.stardust.app.focus.FocusDurations
 import com.stardust.app.focus.FocusExitGesture
 import com.stardust.app.focus.FocusExitGestureTracker
 import com.stardust.app.focus.FocusShift
+import com.stardust.app.focus.FocusStatusIndicator
 import com.stardust.app.focus.FocusSummary
 import com.stardust.app.focus.FocusWallClockFormat
 import com.stardust.app.ui.components.stardustSkyBackground
@@ -536,6 +538,7 @@ internal fun FocusActiveScreen(
     onRequestEscape: () -> Unit,
     modifier: Modifier = Modifier,
     shift: FocusShift = FocusShift(0f, 0f),
+    lockTaskActive: Boolean = false,
     stars: List<StarEntity> = emptyList(),
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
@@ -887,12 +890,18 @@ internal fun FocusActiveScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "本次已落星 ${active.starsCreatedCount}",
+                    text = FocusStatusIndicator.text(
+                        lockTaskActive = lockTaskActive,
+                        dndTakenOver = active.dndTakenOver,
+                    ),
                     style = StardustType.numericMeta,
                     color = colors.textMuted,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .wrapContentHeight(Alignment.CenterVertically),
                 )
                 ActionButton(
                     text = nightVisionLabel,
