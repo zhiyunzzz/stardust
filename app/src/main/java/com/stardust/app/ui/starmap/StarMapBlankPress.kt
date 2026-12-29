@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StardustTheme
+import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -552,6 +553,7 @@ internal fun StarMapBlankPressOverlay(
     onFocus: () -> Unit,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    motionEnabled: Boolean = true,
 ) {
     if (press == null) return
     val palette = StardustTheme.colors
@@ -560,7 +562,22 @@ internal fun StarMapBlankPressOverlay(
     val latestOnFocus by rememberUpdatedState(onFocus)
     val latestOnFinished by rememberUpdatedState(onFinished)
 
-    LaunchedEffect(press) {
+    LaunchedEffect(press, motionEnabled) {
+        if (!motionEnabled) {
+            // Reduced motion skips ripple / exit animations. The hold gate is
+            // still the same physical duration; it just resolves by time
+            // instead of redrawing a per-frame charge indicator.
+            if (press is BlankPressState.Active) {
+                val remaining = press.startedAtMillis +
+                    BlankPressGeometry.TOTAL_HOLD_MS - SystemClock.uptimeMillis()
+                if (remaining > 0L) delay(remaining)
+                latestOnConfirm(press)
+            } else {
+                if (press is BlankPressState.Confirmed) latestOnFocus()
+                latestOnFinished()
+            }
+            return@LaunchedEffect
+        }
         while (true) {
             withFrameNanos { }
             val now = SystemClock.uptimeMillis()
@@ -596,6 +613,7 @@ internal fun StarMapBlankPressOverlay(
     }
 
     Canvas(modifier = modifier.fillMaxSize().clipToBounds()) {
+        if (!motionEnabled) return@Canvas
         val frame = blankPressFrame(press, frameTime.longValue)
         drawBlankPressFrame(frame, press.origin, palette)
     }

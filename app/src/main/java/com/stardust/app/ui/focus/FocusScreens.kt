@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +68,7 @@ import com.stardust.app.focus.FocusDurations
 import com.stardust.app.focus.FocusExitGesture
 import com.stardust.app.focus.FocusExitGestureTracker
 import com.stardust.app.focus.FocusShift
+import com.stardust.app.focus.FocusStatusIndicator
 import com.stardust.app.focus.FocusSummary
 import com.stardust.app.focus.FocusWallClockFormat
 import com.stardust.app.ui.components.stardustSkyBackground
@@ -238,6 +240,7 @@ internal fun FocusPreflightScreen(
     systemMode: StarfieldSystemMode = StarfieldSystemMode(animatorEnabled = true, powerSaveMode = false),
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
     inspectedStarId: String? = null,
     onInspectStar: (String?) -> Unit = {},
     onToggleMotif: ((String) -> Boolean)? = null,
@@ -327,6 +330,7 @@ internal fun FocusPreflightScreen(
                 selectedStarId = inspectedStarId,
                 motifIds = motifIds,
                 peerMotifIds = divergence?.peerMotifIds.orEmpty(),
+                whisperIds = whisperIds,
                 idleStarAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
                 idleEdgeAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
                 unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,
@@ -536,11 +540,14 @@ internal fun FocusActiveScreen(
     onRequestEscape: () -> Unit,
     modifier: Modifier = Modifier,
     shift: FocusShift = FocusShift(0f, 0f),
+    lockTaskActive: Boolean = false,
     stars: List<StarEntity> = emptyList(),
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
     inspectedStarId: String? = null,
     onInspectStar: (String?) -> Unit = {},
+    onBlankTap: (() -> Unit)? = null,
     onToggleMotif: ((String) -> Boolean)? = null,
     onOpenStarDetail: ((String) -> Unit)? = null,
 ) {
@@ -564,6 +571,21 @@ internal fun FocusActiveScreen(
     // short tap settles it back over 80ms. Read only inside graphicsLayer so
     // the sweep redraws the hint without recomposing the focus screen.
     val hintAlpha = remember(active.sessionId) { Animatable(FocusExitGesture.LONG_PRESS_HINT_REST) }
+    var hintPeak by remember(active.sessionId) { mutableStateOf(false) }
+    val currentMotionEnabled by rememberUpdatedState(systemMode.motionEnabled)
+    LaunchedEffect(systemMode.motionEnabled, active.sessionId) {
+        if (!systemMode.motionEnabled) {
+            // Motion turned off mid-sweep/settle: jump to the terminal alpha
+            // for the current hold state instead of leaving a partial value.
+            hintAlpha.snapTo(
+                if (hintPeak) {
+                    FocusExitGesture.LONG_PRESS_HINT_PEAK
+                } else {
+                    FocusExitGesture.LONG_PRESS_HINT_REST
+                },
+            )
+        }
+    }
     val activeRect = remember(activeSize, densityPx) {
         Rect(
             left = 56f * densityPx,
@@ -591,6 +613,7 @@ internal fun FocusActiveScreen(
     val currentSize by rememberUpdatedState(activeSize)
     val currentInspected by rememberUpdatedState(inspectedStarId)
     val currentOnInspect by rememberUpdatedState(onInspectStar)
+    val currentOnBlankTap by rememberUpdatedState(onBlankTap)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -612,27 +635,37 @@ internal fun FocusActiveScreen(
                         var releaseConsumed = false
                         val holdHint = launch {
                             delay(FocusExitGesture.LONG_PRESS_SILENT_MS)
-                            hintAlpha.animateTo(
-                                targetValue = FocusExitGesture.LONG_PRESS_HINT_PEAK,
-                                animationSpec = tween(
-                                    durationMillis = StardustMotionSpec.DwellSweep,
-                                    easing = StardustMotionSpec.Escapement,
-                                ),
-                            )
+                            hintPeak = true
+                            if (currentMotionEnabled) {
+                                hintAlpha.animateTo(
+                                    targetValue = FocusExitGesture.LONG_PRESS_HINT_PEAK,
+                                    animationSpec = tween(
+                                        durationMillis = StardustMotionSpec.DwellSweep,
+                                        easing = StardustMotionSpec.Escapement,
+                                    ),
+                                )
+                            } else {
+                                hintAlpha.snapTo(FocusExitGesture.LONG_PRESS_HINT_PEAK)
+                            }
                         }
                         var hintSettling = false
                         fun settleHint() {
                             if (hintSettling) return
                             hintSettling = true
                             holdHint.cancel()
+                            hintPeak = false
                             launch {
-                                hintAlpha.animateTo(
-                                    targetValue = FocusExitGesture.LONG_PRESS_HINT_REST,
-                                    animationSpec = tween(
-                                        durationMillis = StardustMotionSpec.AbortOut,
-                                        easing = StardustMotionSpec.Detent,
-                                    ),
-                                )
+                                if (currentMotionEnabled) {
+                                    hintAlpha.animateTo(
+                                        targetValue = FocusExitGesture.LONG_PRESS_HINT_REST,
+                                        animationSpec = tween(
+                                            durationMillis = StardustMotionSpec.AbortOut,
+                                            easing = StardustMotionSpec.Detent,
+                                        ),
+                                    )
+                                } else {
+                                    hintAlpha.snapTo(FocusExitGesture.LONG_PRESS_HINT_REST)
+                                }
                             }
                         }
                         // Restricted pointer scope: the long-press timeout must be
@@ -672,7 +705,11 @@ internal fun FocusActiveScreen(
                         }
                         if (!tracker.longPressActive) settleHint()
                         // A short tap inspects the star under the finger (or
-                        // dismisses the preview card on empty sky).
+                        // dismisses the preview card on empty sky). A tap on
+                        // truly empty sky with no preview opens the lightweight
+                        // capture entry; long-press and swipe-up exit stay
+                        // untouched, and the top/bottom chrome guards still
+                        // keep the buttons' hot zones isolated.
                         if (released && shortTapCandidate && !tracker.triggered && !releaseConsumed) {
                             val topGuardPx = 64f * densityPx
                             val bottomGuardPx = currentSize.height - 84f * densityPx
@@ -690,6 +727,8 @@ internal fun FocusActiveScreen(
                                     currentOnInspect(if (hitId == currentInspected) null else hitId)
                                 } else if (currentInspected != null) {
                                     currentOnInspect(null)
+                                } else {
+                                    currentOnBlankTap?.invoke()
                                 }
                             }
                         }
@@ -730,6 +769,7 @@ internal fun FocusActiveScreen(
                 selectedStarId = inspectedStarId,
                 motifIds = motifIds,
                 peerMotifIds = divergence.peerMotifIds,
+                whisperIds = whisperIds,
                 idleStarAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
                 idleEdgeAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
                 unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,
@@ -862,12 +902,22 @@ internal fun FocusActiveScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "本次已落星 ${active.starsCreatedCount}",
+                    text = FocusStatusIndicator.text(
+                        lockTaskActive = lockTaskActive,
+                        dndTakenOver = active.dndTakenOver,
+                    ),
                     style = StardustType.numericMeta,
                     color = colors.textMuted,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        // Dec labels share the left ruler column at every
+                        // camera offset; keep the status clear of that column
+                        // rather than relying on -90° landing above the footer.
+                        .padding(start = FocusStatusRulerInset)
+                        .height(48.dp)
+                        .wrapContentHeight(Alignment.CenterVertically),
                 )
                 ActionButton(
                     text = nightVisionLabel,
@@ -876,6 +926,7 @@ internal fun FocusActiveScreen(
                         .height(48.dp),
                     interactionSource = nightVisionButtonInteraction,
                     pressInvert = true,
+                    motionEnabled = systemMode.motionEnabled,
                     onClick = onToggleNightVision,
                 )
             }
@@ -908,6 +959,9 @@ private const val FOCUS_ACTIVE_IDLE_ALPHA = 0.28f
 private const val FOCUS_UNSELECTED_STAR_ALPHA = 0.18f
 private const val FOCUS_UNSELECTED_EDGE_ALPHA = 0.16f
 private const val FOCUS_PEER_MOTIF_ALPHA = 0.76f
+
+/** Keeps the footer status to the right of the declination label column. */
+private val FocusStatusRulerInset = 32.dp
 
 @Composable
 internal fun FocusMeteorScreen(
@@ -1133,7 +1187,9 @@ private fun SummaryMetricRow(label: String, value: String) {
         )
         Text(
             text = value,
-            style = StardustType.pageTitle,
+            // Summary values are numeric metrics (minutes/count): keep the
+            // pageTitle size and weight, but align digits with tabular nums.
+            style = StardustType.pageTitle.copy(fontFeatureSettings = "tnum"),
             color = colors.textPrimary,
         )
     }

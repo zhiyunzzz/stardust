@@ -7,12 +7,15 @@ import com.stardust.app.core.entry.SharedPreferencesTileIconStore
 import com.stardust.app.core.entry.TileIconPreferences
 import com.stardust.app.core.motif.SharedPreferencesStarMotifStore
 import com.stardust.app.core.motif.StarMotifPreferences
+import com.stardust.app.core.roles.SharedPreferencesStarRoleStore
+import com.stardust.app.core.roles.StarRolePreferences
 import com.stardust.app.core.status.SharedPreferencesStarStatusStore
 import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.theme.ThemeDefaults
 import com.stardust.app.core.theme.ThemeFileStore
 import com.stardust.app.core.theme.ThemeRepository
 import com.stardust.app.core.time.AppClock
+import com.stardust.app.core.update.UpdateCoordinator
 import com.stardust.app.data.local.StardustDatabase
 import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.FocusRepository
@@ -26,6 +29,9 @@ import com.stardust.app.focus.FocusSessionPrefs
 import com.stardust.app.focus.focusPrefsStore
 import com.stardust.app.focus.isAirplaneModeOn
 import com.stardust.app.lan.LanServerController
+import com.stardust.app.platform.update.AndroidApkInstaller
+import com.stardust.app.platform.update.AndroidUpdateDownloader
+import com.stardust.app.platform.update.GitHubReleaseSource
 import java.io.File
 import java.util.UUID
 
@@ -88,6 +94,11 @@ class AppContainer(
         StarMotifPreferences(SharedPreferencesStarMotifStore(appContext))
     }
 
+    /** Mother-star / whisper-star IDs; local-only SharedPreferences, independent of Room. */
+    val rolePreferences: StarRolePreferences by lazy {
+        StarRolePreferences(SharedPreferencesStarRoleStore(appContext))
+    }
+
     /** Control-center tile icon choice; persisted outside Room and independent of desktop shortcuts. */
     val tileIconPreferences: TileIconPreferences by lazy {
         TileIconPreferences(SharedPreferencesTileIconStore(appContext))
@@ -125,6 +136,20 @@ class AppContainer(
             categoryRepository = categoryRepository,
             clock = clock,
             themeRepository = themeRepository,
+        )
+    }
+
+    /**
+     * S8 manual-only GitHub Releases update check. Created lazily on the first
+     * tap of "检查更新"; nothing runs at app startup or in the background.
+     */
+    val updateCoordinator: UpdateCoordinator by lazy {
+        UpdateCoordinator(
+            versionName = BuildConfig.VERSION_NAME,
+            cacheDir = appContext.cacheDir,
+            source = GitHubReleaseSource(BuildConfig.VERSION_NAME),
+            downloader = AndroidUpdateDownloader(BuildConfig.VERSION_NAME),
+            installer = AndroidApkInstaller(appContext),
         )
     }
 }

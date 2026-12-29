@@ -1,6 +1,7 @@
 package com.stardust.app.ui.starmap
 
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -51,6 +53,7 @@ import com.stardust.app.core.capture.QuickCaptureDraft
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.capture.QuickCaptureError
 import com.stardust.app.core.capture.QuickCaptureRules
+import com.stardust.app.core.roles.StarRolePreferences
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
@@ -89,8 +92,11 @@ internal fun QuickCaptureSheet(
     onSaved: (StarEntity) -> Unit,
     modifier: Modifier = Modifier,
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
+    compact: Boolean = false,
+    rolePreferences: StarRolePreferences? = null,
 ) {
     val colors = StardustTheme.colors
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -138,6 +144,8 @@ internal fun QuickCaptureSheet(
         submitError = null
         val content = draft.trimmedContent
         val status = draft.status
+        val mother = draft.isMother
+        val whisper = draft.isWhisper
         scope.launch {
             try {
                 val star = starRepository.create(
@@ -148,6 +156,25 @@ internal fun QuickCaptureSheet(
                     parentId = parentId,
                     status = status,
                 )
+                // Roles live in their own local preferences, so they are
+                // written only after the Room insert succeeded. A failed role
+                // write never deletes the star and never retries the insert.
+                if (rolePreferences != null && (mother || whisper)) {
+                    val rolesSaved = try {
+                        rolePreferences.setRoles(star.id, mother = mother, whisper = whisper)
+                    } catch (failure: Exception) {
+                        Log.w(QUICK_CAPTURE_TAG, "Quick capture role persist failed", failure)
+                        false
+                    }
+                    if (!rolesSaved) {
+                        Log.w(QUICK_CAPTURE_TAG, "Quick capture role persist failed")
+                        Toast.makeText(
+                            context.applicationContext,
+                            "星记已保存，但角色标记未保存，请到星点详情重试",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
                 draftStore.endSubmit(succeeded = true)
                 submitting = false
                 onSaved(star)
@@ -240,10 +267,12 @@ internal fun QuickCaptureSheet(
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 14.dp),
                 ) {
-                InlineNote(
-                    "只写一句即可，其余默认留空。落星后可在详情里继续编辑。",
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                if (!compact) {
+                    InlineNote(
+                        "只写一句即可，其余默认留空。落星后可在详情里继续编辑。",
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
 
                 SectionLabel("正文")
                 BasicTextField(
@@ -303,6 +332,25 @@ internal fun QuickCaptureSheet(
                     )
                 }
 
+                if (rolePreferences != null) {
+                    if (compact) {
+                        Spacer(Modifier.height(8.dp))
+                    } else {
+                        SectionLabel("星点角色")
+                    }
+                    StarRoleRow(
+                        motherSelected = draft.isMother,
+                        whisperSelected = draft.isWhisper,
+                        onMotherChange = {
+                            if (!submitting) applyDraft(draft.copy(isMother = !draft.isMother))
+                        },
+                        onWhisperChange = {
+                            if (!submitting) applyDraft(draft.copy(isWhisper = !draft.isWhisper))
+                        },
+                    )
+                }
+
+                if (!compact) {
                 SectionLabel("分类 · 可清空")
                 Row(
                     modifier = Modifier
@@ -387,6 +435,7 @@ internal fun QuickCaptureSheet(
                     "默认${statusConfig.name(StarStatus.RAW)}；选择${statusConfig.name(StarStatus.LANDED)}时立即记录落地时间。",
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                }
 
                 if (submitting) {
                     InlineNote("正在写入…", modifier = Modifier.padding(top = 12.dp))

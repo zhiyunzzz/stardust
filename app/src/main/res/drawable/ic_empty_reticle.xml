@@ -19,13 +19,13 @@
         android:strokeWidth="0.7"
         android:strokeLineCap="round"
         android:pathData="M41.91,29.58 A14,14 0 0,1 38.72,37 M37,38.72 A14,14 0 0,1 29.58,41.91 M26.42,41.91 A14,14 0 0,1 19,38.72 M17.28,37 A14,14 0 0,1 14.09,29.58 M14.09,26.42 A14,14 0 0,1 17.28,19 M19,17.28 A14,14 0 0,1 26.42,14.09 M29.58,14.09 A14,14 0 0,1 37,17.28 M38.72,19 A14,14 0 0,1 41.91,26.42" />
-    <!-- Cross axes on radius 16..25: they run through the ring gaps and stop well clear of the core. -->
+    <!-- Cross axes on radius 16..24: they run through the ring gaps and stop well clear of the core. -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="1"
         android:strokeLineCap="round"
-        android:pathData="M28,12 L28,3 M28,44 L28,53 M12,28 L3,28 M44,28 L53,28" />
+        android:pathData="M28,12 L28,4 M28,44 L28,52 M12,28 L4,28 M44,28 L52,28" />
     <!-- Four short diagonal ticks on radius 20..23.5, outside the outer ring. -->
     <path
         android:fillColor="#00000000"

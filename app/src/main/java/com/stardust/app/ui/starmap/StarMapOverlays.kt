@@ -3,6 +3,7 @@ package com.stardust.app.ui.starmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
@@ -102,6 +103,7 @@ internal fun ActionButton(
     danger: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
     pressInvert: Boolean = false,
+    motionEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
@@ -112,14 +114,18 @@ internal fun ActionButton(
     val invertTarget = if (pressInvert && enabled && pressed) 1f else 0f
     val invert by animateFloatAsState(
         targetValue = invertTarget,
-        animationSpec = tween(
-            durationMillis = if (invertTarget > 0f) {
-                StardustMotionSpec.PressIn
-            } else {
-                StardustMotionSpec.PressOut
-            },
-            easing = if (invertTarget > 0f) StardustMotionSpec.Detent else StardustMotionSpec.ShutterOpen,
-        ),
+        animationSpec = if (!motionEnabled) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (invertTarget > 0f) {
+                    StardustMotionSpec.PressIn
+                } else {
+                    StardustMotionSpec.PressOut
+                },
+                easing = if (invertTarget > 0f) StardustMotionSpec.Detent else StardustMotionSpec.ShutterOpen,
+            )
+        },
         label = "actionButtonPress",
     )
     val restingFill = Color.Transparent
@@ -374,6 +380,10 @@ internal fun StarDetailDialog(
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
     onToggleMotif: ((String) -> Boolean)? = null,
+    motherIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
+    onSetMother: ((starId: String, mother: Boolean) -> Boolean)? = null,
+    onSetWhisper: ((starId: String, whisper: Boolean) -> Boolean)? = null,
     onSelectStar: ((String) -> Unit)? = null,
     onSelectCustomStatus: ((starId: String, customStatusId: String?) -> Boolean)? = null,
     motionEnabled: Boolean = true,
@@ -401,6 +411,7 @@ internal fun StarDetailDialog(
     var draftContent by remember(star.id) { mutableStateOf(star.content) }
     var message by remember(star.id) { mutableStateOf<String?>(null) }
     var motifError by remember(star.id) { mutableStateOf<String?>(null) }
+    var roleError by remember(star.id) { mutableStateOf<String?>(null) }
     var pickerOpen by remember(star.id) { mutableStateOf(false) }
     var parentError by remember(star.id) { mutableStateOf<String?>(null) }
     val isMotif = star.id in motifIds
@@ -635,6 +646,37 @@ internal fun StarDetailDialog(
                             )
                         }
                     }
+                }
+            }
+
+            if (onSetMother != null && onSetWhisper != null) {
+                SectionLabel("星点角色")
+                val isMother = star.id in motherIds
+                val isWhisper = star.id in whisperIds
+                StarRoleRow(
+                    motherSelected = isMother,
+                    whisperSelected = isWhisper,
+                    onMotherChange = {
+                        val ok = onSetMother(star.id, !isMother)
+                        roleError = if (ok) null else "角色保存失败，已保持原状"
+                    },
+                    onWhisperChange = {
+                        val ok = onSetWhisper(star.id, !isWhisper)
+                        roleError = if (ok) null else "角色保存失败，已保持原状"
+                    },
+                )
+                if (roleError != null) {
+                    Text(
+                        text = roleError!!,
+                        style = StardustType.numericMeta,
+                        color = colors.dangerText,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                } else {
+                    InlineNote(
+                        "母星与碎碎念可同时标记；仅存本机偏好（不改数据库）",
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
 

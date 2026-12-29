@@ -43,12 +43,16 @@ class QuickCaptureDraftTest {
                 categoryId = "c1",
                 parentId = "p1",
                 status = StarStatus.INCUBATING,
+                isMother = true,
+                isWhisper = true,
             )
         }
         assertEquals("一瞬的灵感", store.draft.trimmedContent)
         assertEquals("c1", store.draft.categoryId)
         assertEquals("p1", store.draft.parentId)
         assertEquals(StarStatus.INCUBATING, store.draft.status)
+        assertTrue(store.draft.isMother)
+        assertTrue(store.draft.isWhisper)
 
         assertTrue(store.tryBeginSubmit())
         assertTrue(store.submitting)
@@ -67,6 +71,23 @@ class QuickCaptureDraftTest {
         assertEquals(QuickCaptureDraft(), store.draft)
         assertNull(store.draft.categoryId)
         assertEquals(StarStatus.RAW, store.draft.status)
+        assertFalse(store.draft.isMother)
+        assertFalse(store.draft.isWhisper)
+    }
+
+    @Test
+    fun rolesSurviveAFailedInsertButAreClearedAfterSuccess() {
+        val store = QuickCaptureDraftStore()
+        store.update { it.copy(content = "母星与碎碎念", isMother = true, isWhisper = true) }
+        assertTrue(store.tryBeginSubmit())
+        store.endSubmit(succeeded = false)
+        assertTrue(store.draft.isMother)
+        assertTrue(store.draft.isWhisper)
+
+        store.update { it.copy(isWhisper = false) }
+        assertTrue(store.tryBeginSubmit())
+        store.endSubmit(succeeded = true)
+        assertEquals(QuickCaptureDraft(), store.draft)
     }
 
     @Test

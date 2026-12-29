@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- S8: manual update hand-off to the system package installer only after local SHA-256 verification. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:name=".StardustApp"
         android:allowBackup="false"
@@ -86,6 +89,17 @@
             android:name=".lan.LanServerService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- S8: read-only URI grant for a verified APK under cacheDir/updates only. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
     </application>
 
 </manifest>

@@ -4,6 +4,7 @@ import android.util.Log
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -54,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stardust.app.AppContainer
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.motif.StarMotifPreferences
+import com.stardust.app.core.roles.StarRolePreferences
 import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.time.AppClock
@@ -127,6 +129,8 @@ fun StarMapRoute(
     val themeState by container.themeRepository.state.collectAsStateWithLifecycle()
     val statusConfig by container.statusPreferences.config.collectAsStateWithLifecycle()
     val motifIds by container.motifPreferences.motifIds.collectAsStateWithLifecycle()
+    val motherIds by container.rolePreferences.motherIds.collectAsStateWithLifecycle()
+    val whisperIds by container.rolePreferences.whisperIds.collectAsStateWithLifecycle()
     val themeSpec = themeState.spec
     val themeParams = remember(themeSpec) { themeSpec.starfieldParams() }
 
@@ -172,7 +176,10 @@ fun StarMapRoute(
     }
 
     StardustTheme(spec = themeSpec) {
-        StardustSystemBars(palette = systemBarPalette)
+        StardustSystemBars(
+            palette = systemBarPalette,
+            motionEnabled = systemMode.motionEnabled,
+        )
         StarMapScreen(
             snapshot = snapshot,
             stars = stars,
@@ -194,6 +201,9 @@ fun StarMapRoute(
             statusConfig = statusConfig,
             motifPreferences = container.motifPreferences,
             motifIds = motifIds,
+            rolePreferences = container.rolePreferences,
+            motherIds = motherIds,
+            whisperIds = whisperIds,
         )
     }
 }
@@ -225,6 +235,9 @@ internal fun StarMapScreen(
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifPreferences: StarMotifPreferences? = null,
     motifIds: Set<String> = emptySet(),
+    rolePreferences: StarRolePreferences? = null,
+    motherIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -384,7 +397,11 @@ internal fun StarMapScreen(
     }
     val fitAllAlpha by animateFloatAsState(
         targetValue = if (fitAllVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = if (systemMode.motionEnabled) {
+            tween(durationMillis = 180)
+        } else {
+            snap()
+        },
         label = "fitAllAlpha",
     )
     val currentCanvasSize by rememberUpdatedState(canvasSize)
@@ -394,6 +411,7 @@ internal fun StarMapScreen(
     val currentFocusActive by rememberUpdatedState(
         focusState != null && focusState.phase != FocusPhase.IDLE,
     )
+    val currentMotionEnabled by rememberUpdatedState(systemMode.motionEnabled)
 
     // S9 darkroom develop: a star that just landed (new creation / external
     // hand-off / return from focus) fades up from a dim ember instead of
@@ -436,9 +454,10 @@ internal fun StarMapScreen(
     // A frame loop is created only while a fling is active; each frame nudges
     // the same `userViewport` the S8a transform detector writes, so the
     // starfield parallax, vernier ticks and offset readout follow for free.
-    LaunchedEffect(flingStart) {
+    LaunchedEffect(flingStart, systemMode.motionEnabled) {
         val start = flingStart ?: return@LaunchedEffect
         if (!currentSnapshot.isEmpty) return@LaunchedEffect
+        if (!currentMotionEnabled) return@LaunchedEffect
         var lastNanos = 0L
         var velocity = start.velocityPxPerSec
         var elapsedMs = 0f
@@ -681,6 +700,7 @@ internal fun StarMapScreen(
                         selectedStarId = selectedId,
                         motifIds = motifIds,
                         peerMotifIds = peerMotifIds,
+                        whisperIds = whisperIds,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
                         dragTarget = dragTarget,
@@ -1399,7 +1419,7 @@ internal fun StarMapScreen(
                                         }
                                         if (event.changes.none { it.pressed }) break
                                     }
-                                    if (multiTouch || !currentSnapshot.isEmpty) {
+                                    if (multiTouch || !currentSnapshot.isEmpty || !currentMotionEnabled) {
                                         return@awaitEachGesture
                                     }
                                     val velocity = tracker.velocityPxPerSecond()
@@ -1461,6 +1481,7 @@ internal fun StarMapScreen(
                         onDevelopFinished = { finished ->
                             if (developFlight === finished) developFlight = null
                         },
+                        motionEnabled = systemMode.motionEnabled,
                         modifier = Modifier.fillMaxSize(),
                     )
 
@@ -1469,11 +1490,13 @@ internal fun StarMapScreen(
                         onConfirm = handleBlankPressConfirm,
                         onFocus = onFocus,
                         onFinished = { blankPress = null },
+                        motionEnabled = systemMode.motionEnabled,
                     )
 
                     StarMapCameraReadout(
                         viewportState = viewportState,
                         interactionTick = cameraInteractionTick,
+                        motionEnabled = systemMode.motionEnabled,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             // Sit just below the top RA label row so the real
@@ -1522,7 +1545,7 @@ internal fun StarMapScreen(
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
                             .padding(bottom = 20.dp),
-                        animatorEnabled = systemMode.animatorEnabled,
+                        animatorEnabled = systemMode.motionEnabled,
                         onClick = { quickCaptureOpen = true },
                     )
 
@@ -1623,6 +1646,10 @@ internal fun StarMapScreen(
                     statusConfig = statusConfig,
                     motifIds = motifIds,
                     onToggleMotif = motifPreferences?.let { prefs -> { id -> prefs.toggle(id) } },
+                    motherIds = motherIds,
+                    whisperIds = whisperIds,
+                    onSetMother = rolePreferences?.let { prefs -> { id, marked -> prefs.setMother(id, marked) } },
+                    onSetWhisper = rolePreferences?.let { prefs -> { id, marked -> prefs.setWhisper(id, marked) } },
                     onSelectStar = { nextId ->
                         selectedId = nextId
                         previewStarId = null
@@ -1707,6 +1734,7 @@ internal fun StarMapScreen(
                                 now = clock.nowMillis(),
                             )
                             if (undo != null) {
+                                rolePreferences?.onStarsDeleted(undo.deletedStars.map { it.id })
                                 selectedId = null
                                 detailStarId = null
                                 undoPosition = null
@@ -1726,6 +1754,7 @@ internal fun StarMapScreen(
                     categoryRepository = categoryRepository,
                     clock = clock,
                     statusConfig = statusConfig,
+                    rolePreferences = rolePreferences,
                     onDismiss = { quickCaptureOpen = false },
                     onSaved = { star ->
                         quickCaptureOpen = false
@@ -1751,8 +1780,13 @@ internal fun StarMapScreen(
                     categories = categories,
                     systemMode = systemMode,
                     stars = stars,
+                    starRepository = starRepository,
+                    categoryRepository = categoryRepository,
+                    clock = clock,
                     statusConfig = statusConfig,
                     motifIds = motifIds,
+                    rolePreferences = rolePreferences,
+                    whisperIds = whisperIds,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
