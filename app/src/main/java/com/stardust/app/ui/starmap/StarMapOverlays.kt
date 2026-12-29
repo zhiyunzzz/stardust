@@ -3,6 +3,7 @@ package com.stardust.app.ui.starmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
@@ -102,6 +103,7 @@ internal fun ActionButton(
     danger: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
     pressInvert: Boolean = false,
+    motionEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
@@ -112,14 +114,18 @@ internal fun ActionButton(
     val invertTarget = if (pressInvert && enabled && pressed) 1f else 0f
     val invert by animateFloatAsState(
         targetValue = invertTarget,
-        animationSpec = tween(
-            durationMillis = if (invertTarget > 0f) {
-                StardustMotionSpec.PressIn
-            } else {
-                StardustMotionSpec.PressOut
-            },
-            easing = if (invertTarget > 0f) StardustMotionSpec.Detent else StardustMotionSpec.ShutterOpen,
-        ),
+        animationSpec = if (!motionEnabled) {
+            snap()
+        } else {
+            tween(
+                durationMillis = if (invertTarget > 0f) {
+                    StardustMotionSpec.PressIn
+                } else {
+                    StardustMotionSpec.PressOut
+                },
+                easing = if (invertTarget > 0f) StardustMotionSpec.Detent else StardustMotionSpec.ShutterOpen,
+            )
+        },
         label = "actionButtonPress",
     )
     val restingFill = Color.Transparent

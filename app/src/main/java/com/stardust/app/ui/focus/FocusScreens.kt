@@ -564,6 +564,21 @@ internal fun FocusActiveScreen(
     // short tap settles it back over 80ms. Read only inside graphicsLayer so
     // the sweep redraws the hint without recomposing the focus screen.
     val hintAlpha = remember(active.sessionId) { Animatable(FocusExitGesture.LONG_PRESS_HINT_REST) }
+    var hintPeak by remember(active.sessionId) { mutableStateOf(false) }
+    val currentMotionEnabled by rememberUpdatedState(systemMode.motionEnabled)
+    LaunchedEffect(systemMode.motionEnabled, active.sessionId) {
+        if (!systemMode.motionEnabled) {
+            // Motion turned off mid-sweep/settle: jump to the terminal alpha
+            // for the current hold state instead of leaving a partial value.
+            hintAlpha.snapTo(
+                if (hintPeak) {
+                    FocusExitGesture.LONG_PRESS_HINT_PEAK
+                } else {
+                    FocusExitGesture.LONG_PRESS_HINT_REST
+                },
+            )
+        }
+    }
     val activeRect = remember(activeSize, densityPx) {
         Rect(
             left = 56f * densityPx,
@@ -612,27 +627,37 @@ internal fun FocusActiveScreen(
                         var releaseConsumed = false
                         val holdHint = launch {
                             delay(FocusExitGesture.LONG_PRESS_SILENT_MS)
-                            hintAlpha.animateTo(
-                                targetValue = FocusExitGesture.LONG_PRESS_HINT_PEAK,
-                                animationSpec = tween(
-                                    durationMillis = StardustMotionSpec.DwellSweep,
-                                    easing = StardustMotionSpec.Escapement,
-                                ),
-                            )
+                            hintPeak = true
+                            if (currentMotionEnabled) {
+                                hintAlpha.animateTo(
+                                    targetValue = FocusExitGesture.LONG_PRESS_HINT_PEAK,
+                                    animationSpec = tween(
+                                        durationMillis = StardustMotionSpec.DwellSweep,
+                                        easing = StardustMotionSpec.Escapement,
+                                    ),
+                                )
+                            } else {
+                                hintAlpha.snapTo(FocusExitGesture.LONG_PRESS_HINT_PEAK)
+                            }
                         }
                         var hintSettling = false
                         fun settleHint() {
                             if (hintSettling) return
                             hintSettling = true
                             holdHint.cancel()
+                            hintPeak = false
                             launch {
-                                hintAlpha.animateTo(
-                                    targetValue = FocusExitGesture.LONG_PRESS_HINT_REST,
-                                    animationSpec = tween(
-                                        durationMillis = StardustMotionSpec.AbortOut,
-                                        easing = StardustMotionSpec.Detent,
-                                    ),
-                                )
+                                if (currentMotionEnabled) {
+                                    hintAlpha.animateTo(
+                                        targetValue = FocusExitGesture.LONG_PRESS_HINT_REST,
+                                        animationSpec = tween(
+                                            durationMillis = StardustMotionSpec.AbortOut,
+                                            easing = StardustMotionSpec.Detent,
+                                        ),
+                                    )
+                                } else {
+                                    hintAlpha.snapTo(FocusExitGesture.LONG_PRESS_HINT_REST)
+                                }
                             }
                         }
                         // Restricted pointer scope: the long-press timeout must be
@@ -876,6 +901,7 @@ internal fun FocusActiveScreen(
                         .height(48.dp),
                     interactionSource = nightVisionButtonInteraction,
                     pressInvert = true,
+                    motionEnabled = systemMode.motionEnabled,
                     onClick = onToggleNightVision,
                 )
             }
@@ -1133,7 +1159,9 @@ private fun SummaryMetricRow(label: String, value: String) {
         )
         Text(
             text = value,
-            style = StardustType.pageTitle,
+            // Summary values are numeric metrics (minutes/count): keep the
+            // pageTitle size and weight, but align digits with tabular nums.
+            style = StardustType.pageTitle.copy(fontFeatureSettings = "tnum"),
             color = colors.textPrimary,
         )
     }

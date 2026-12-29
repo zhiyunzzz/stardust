@@ -2,6 +2,7 @@ package com.stardust.app.ui.starmap
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,16 +66,24 @@ internal fun StarMapAmbientOverlay(
     onMeteorFinished: (StarMapMeteorFlight) -> Unit,
     onDevelopFinished: (StarMapDevelopFlight) -> Unit,
     modifier: Modifier = Modifier,
+    motionEnabled: Boolean = true,
 ) {
     val latestMeteorFinished by rememberUpdatedState(onMeteorFinished)
     val latestDevelopFinished by rememberUpdatedState(onDevelopFinished)
     val meteorId = meteor?.id
     val developId = develop?.starId
     val developStart = develop?.startedAtNanos
-    LaunchedEffect(meteorId, developId, developStart) {
+    LaunchedEffect(meteorId, developId, developStart, motionEnabled) {
         val m = meteor
         val d = develop
         if (m == null && d == null) return@LaunchedEffect
+        if (!motionEnabled) {
+            // Decorative flights never exist under reduced motion: settle
+            // them immediately so callers clear the flight state right away.
+            if (m != null) latestMeteorFinished(m)
+            if (d != null) latestDevelopFinished(d)
+            return@LaunchedEffect
+        }
         while (true) {
             val now = withFrameNanos { it }
             ambientNanos.longValue = now
@@ -98,7 +107,11 @@ internal fun StarMapAmbientOverlay(
     // canvas resized), and restarting the effect would drop `moving` while
     // the Animatable keeps its value, leaving the ruler stuck bright.
     val currentViewport by rememberUpdatedState(viewportState)
-    LaunchedEffect(Unit) {
+    LaunchedEffect(motionEnabled) {
+        if (!motionEnabled) {
+            vernierActivity.snapTo(0f)
+            return@LaunchedEffect
+        }
         var last = currentViewport.value
         var moving = false
         var settleJob: Job? = null
@@ -159,7 +172,7 @@ internal fun StarMapAmbientOverlay(
         )
 
         val dev = develop
-        if (dev != null && developCenterWorld != null) {
+        if (motionEnabled && dev != null && developCenterWorld != null) {
             val progress = StarMapDevelop.progress(
                 StarMapDevelop.elapsedMs(now, dev.startedAtNanos),
             )
@@ -177,7 +190,7 @@ internal fun StarMapAmbientOverlay(
         }
 
         val m = meteor
-        if (m != null) {
+        if (motionEnabled && m != null) {
             val progress = StarMapMeteor.progressAt(m, now)
             val alpha = StarMapMeteor.alphaAt(progress) * m.peakAlpha
             if (alpha > 0.001f) {
@@ -310,6 +323,7 @@ internal fun StarMapCameraReadout(
     viewportState: State<StarMapViewport>,
     interactionTick: State<Long>,
     modifier: Modifier = Modifier,
+    motionEnabled: Boolean = true,
 ) {
     val tick = interactionTick.value
     var visible by remember { mutableStateOf(false) }
@@ -321,9 +335,13 @@ internal fun StarMapCameraReadout(
     }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (visible) StarMapCameraReadout.FADE_IN_MS else StarMapCameraReadout.FADE_OUT_MS,
-        ),
+        animationSpec = if (motionEnabled) {
+            tween(
+                durationMillis = if (visible) StarMapCameraReadout.FADE_IN_MS else StarMapCameraReadout.FADE_OUT_MS,
+            )
+        } else {
+            snap()
+        },
         label = "cameraReadoutAlpha",
     )
     if (alpha <= 0.01f) return

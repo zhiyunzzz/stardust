@@ -281,17 +281,20 @@ internal fun StarMapCanvas(
     var motifAnimRemoving by remember { mutableStateOf(false) }
     val motifAnimFraction = remember { Animatable(1f) }
     LaunchedEffect(motifIds, systemMode.motionEnabled) {
-        val prev = previousMotifIds.value
-        previousMotifIds.value = motifIds
-        if (prev == motifIds) return@LaunchedEffect
-        val added = motifIds - prev
-        val removed = prev - motifIds
         if (!systemMode.motionEnabled) {
+            // Reduced motion always lands on the settled arc, including when
+            // the system setting flips while a sweep is in flight.
+            previousMotifIds.value = motifIds
             motifAnimStarId = null
             motifAnimRemoving = false
             motifAnimFraction.snapTo(1f)
             return@LaunchedEffect
         }
+        val prev = previousMotifIds.value
+        previousMotifIds.value = motifIds
+        if (prev == motifIds) return@LaunchedEffect
+        val added = motifIds - prev
+        val removed = prev - motifIds
         when {
             added.size == 1 && removed.isEmpty() -> {
                 val targetId = added.single()

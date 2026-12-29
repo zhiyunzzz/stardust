@@ -8,6 +8,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -509,8 +510,13 @@ private fun FocusEscapeConfirmOverlay(
  * bars already reveal the themed background.
  */
 @Composable
-internal fun StardustSystemBars(palette: StardustPalette = LocalStardustPalette.current) {
-    val barsMotion = if (palette.isNightVision) {
+internal fun StardustSystemBars(
+    palette: StardustPalette = LocalStardustPalette.current,
+    motionEnabled: Boolean = true,
+) {
+    val barsMotion = if (!motionEnabled) {
+        snap<Color>()
+    } else if (palette.isNightVision) {
         tween<Color>(
             durationMillis = StardustMotionSpec.NightVision,
             easing = StardustMotionSpec.NightFade,
