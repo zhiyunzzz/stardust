@@ -223,6 +223,7 @@ fun StardustSettingsScreen(
 
             SettingsGroupHeader("关于")
             SettingsInfoRow(title = "版本信息", state = "星记 ${BuildConfig.VERSION_NAME}")
+            UpdateSettingsBlock()
 
             if (BuildConfig.DEBUG) {
                 SettingsGroupHeader("调试与造数（仅 Debug 构建）")
