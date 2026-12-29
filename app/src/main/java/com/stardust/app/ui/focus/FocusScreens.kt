@@ -912,6 +912,10 @@ internal fun FocusActiveScreen(
                     softWrap = false,
                     modifier = Modifier
                         .weight(1f)
+                        // Dec labels share the left ruler column at every
+                        // camera offset; keep the status clear of that column
+                        // rather than relying on -90° landing above the footer.
+                        .padding(start = FocusStatusRulerInset)
                         .height(48.dp)
                         .wrapContentHeight(Alignment.CenterVertically),
                 )
@@ -955,6 +959,9 @@ private const val FOCUS_ACTIVE_IDLE_ALPHA = 0.28f
 private const val FOCUS_UNSELECTED_STAR_ALPHA = 0.18f
 private const val FOCUS_UNSELECTED_EDGE_ALPHA = 0.16f
 private const val FOCUS_PEER_MOTIF_ALPHA = 0.76f
+
+/** Keeps the footer status to the right of the declination label column. */
+private val FocusStatusRulerInset = 32.dp
 
 @Composable
 internal fun FocusMeteorScreen(
