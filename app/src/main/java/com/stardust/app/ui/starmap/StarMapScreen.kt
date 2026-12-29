@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stardust.app.AppContainer
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.motif.StarMotifPreferences
+import com.stardust.app.core.roles.StarRolePreferences
 import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.time.AppClock
@@ -128,6 +129,8 @@ fun StarMapRoute(
     val themeState by container.themeRepository.state.collectAsStateWithLifecycle()
     val statusConfig by container.statusPreferences.config.collectAsStateWithLifecycle()
     val motifIds by container.motifPreferences.motifIds.collectAsStateWithLifecycle()
+    val motherIds by container.rolePreferences.motherIds.collectAsStateWithLifecycle()
+    val whisperIds by container.rolePreferences.whisperIds.collectAsStateWithLifecycle()
     val themeSpec = themeState.spec
     val themeParams = remember(themeSpec) { themeSpec.starfieldParams() }
 
@@ -198,6 +201,9 @@ fun StarMapRoute(
             statusConfig = statusConfig,
             motifPreferences = container.motifPreferences,
             motifIds = motifIds,
+            rolePreferences = container.rolePreferences,
+            motherIds = motherIds,
+            whisperIds = whisperIds,
         )
     }
 }
@@ -229,6 +235,9 @@ internal fun StarMapScreen(
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifPreferences: StarMotifPreferences? = null,
     motifIds: Set<String> = emptySet(),
+    rolePreferences: StarRolePreferences? = null,
+    motherIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
@@ -691,6 +700,7 @@ internal fun StarMapScreen(
                         selectedStarId = selectedId,
                         motifIds = motifIds,
                         peerMotifIds = peerMotifIds,
+                        whisperIds = whisperIds,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
                         dragTarget = dragTarget,
@@ -1636,6 +1646,10 @@ internal fun StarMapScreen(
                     statusConfig = statusConfig,
                     motifIds = motifIds,
                     onToggleMotif = motifPreferences?.let { prefs -> { id -> prefs.toggle(id) } },
+                    motherIds = motherIds,
+                    whisperIds = whisperIds,
+                    onSetMother = rolePreferences?.let { prefs -> { id, marked -> prefs.setMother(id, marked) } },
+                    onSetWhisper = rolePreferences?.let { prefs -> { id, marked -> prefs.setWhisper(id, marked) } },
                     onSelectStar = { nextId ->
                         selectedId = nextId
                         previewStarId = null
@@ -1720,6 +1734,7 @@ internal fun StarMapScreen(
                                 now = clock.nowMillis(),
                             )
                             if (undo != null) {
+                                rolePreferences?.onStarsDeleted(undo.deletedStars.map { it.id })
                                 selectedId = null
                                 detailStarId = null
                                 undoPosition = null

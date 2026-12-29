@@ -76,6 +76,7 @@ internal fun StarMapCanvas(
     selectedStarId: String? = null,
     motifIds: Set<String> = emptySet(),
     peerMotifIds: Set<String> = emptySet(),
+    whisperIds: Set<String> = emptySet(),
     idleStarAlpha: Float = 1f,
     idleEdgeAlpha: Float = 1f,
     unselectedStarAlpha: Float = 0.30f,
@@ -220,6 +221,7 @@ internal fun StarMapCanvas(
         motifIds,
         statusIcons,
         customStarVisuals,
+        whisperIds,
     ) {
         buildStarMapScene(
             snapshot = snapshot,
@@ -231,6 +233,7 @@ internal fun StarMapCanvas(
             motifIds = motifIds,
             statusIcons = statusIcons,
             customStarVisuals = customStarVisuals,
+            whisperIds = whisperIds,
         )
     }
     // Monotonic selection blend so idle-dimmed backdrops (focus stage) brighten
@@ -1143,9 +1146,33 @@ private fun DrawScope.drawStarGlyph(
     motifColorOverride: Color? = glyph.motifColor,
     motifSweepFraction: Float = 1f,
 ) {
-    val alpha = (glyph.dimBrightness * emphasis * revealAlpha).coerceIn(0f, 1f)
+    val alpha = StarWhisperVisual.alpha(glyph.dimBrightness * emphasis * revealAlpha, glyph.isWhisper)
     if (alpha <= 0f) return
     val r = glyph.radiusPx
+    // Whisper stars thin only their own outlines and marker arcs. Links, selection
+    // rings and every other star keep their original strokes.
+    val orbitStrokeForGlyph = if (glyph.isWhisper) {
+        Stroke(
+            width = StarWhisperVisual.strokeWidth(orbitStroke.width, isWhisper = true),
+            miter = orbitStroke.miter,
+            cap = orbitStroke.cap,
+            join = orbitStroke.join,
+            pathEffect = orbitStroke.pathEffect,
+        )
+    } else {
+        orbitStroke
+    }
+    val markerStrokeForGlyph = if (glyph.isWhisper) {
+        Stroke(
+            width = StarWhisperVisual.strokeWidth(markerStroke.width, isWhisper = true),
+            miter = markerStroke.miter,
+            cap = markerStroke.cap,
+            join = markerStroke.join,
+            pathEffect = markerStroke.pathEffect,
+        )
+    } else {
+        markerStroke
+    }
     val iconOverride = glyph.iconOverride
     if (iconOverride != null) {
         when (iconOverride) {
@@ -1158,7 +1185,7 @@ private fun DrawScope.drawStarGlyph(
                     radius = r,
                     center = world,
                     alpha = alpha,
-                    style = orbitStroke,
+                    style = orbitStrokeForGlyph,
                 )
             }
             StarStatusIcon.CORE_RING -> {
@@ -1167,7 +1194,7 @@ private fun DrawScope.drawStarGlyph(
                     radius = r,
                     center = world,
                     alpha = alpha,
-                    style = orbitStroke,
+                    style = orbitStrokeForGlyph,
                 )
                 drawCircle(
                     color = glyph.color,
@@ -1187,7 +1214,7 @@ private fun DrawScope.drawStarGlyph(
                 radius = r,
                 center = world,
                 alpha = alpha,
-                style = orbitStroke,
+                style = orbitStrokeForGlyph,
             )
         }
         StarGlyphShape.CROSSHAIR -> {
@@ -1197,7 +1224,7 @@ private fun DrawScope.drawStarGlyph(
                 color = glyph.color,
                 start = Offset(world.x - arm, world.y),
                 end = Offset(world.x - gap, world.y),
-                strokeWidth = orbitStroke.width,
+                strokeWidth = orbitStrokeForGlyph.width,
                 cap = StrokeCap.Butt,
                 alpha = alpha,
             )
@@ -1205,7 +1232,7 @@ private fun DrawScope.drawStarGlyph(
                 color = glyph.color,
                 start = Offset(world.x + gap, world.y),
                 end = Offset(world.x + arm, world.y),
-                strokeWidth = orbitStroke.width,
+                strokeWidth = orbitStrokeForGlyph.width,
                 cap = StrokeCap.Butt,
                 alpha = alpha,
             )
@@ -1213,7 +1240,7 @@ private fun DrawScope.drawStarGlyph(
                 color = glyph.color,
                 start = Offset(world.x, world.y - arm),
                 end = Offset(world.x, world.y - gap),
-                strokeWidth = orbitStroke.width,
+                strokeWidth = orbitStrokeForGlyph.width,
                 cap = StrokeCap.Butt,
                 alpha = alpha,
             )
@@ -1221,7 +1248,7 @@ private fun DrawScope.drawStarGlyph(
                 color = glyph.color,
                 start = Offset(world.x, world.y + gap),
                 end = Offset(world.x, world.y + arm),
-                strokeWidth = orbitStroke.width,
+                strokeWidth = orbitStrokeForGlyph.width,
                 cap = StrokeCap.Butt,
                 alpha = alpha,
             )
@@ -1238,7 +1265,7 @@ private fun DrawScope.drawStarGlyph(
                 startAngle = StarMarkerArcs.UPPER_START_ANGLE_DEG,
                 sweepAngle = StarMarkerArcs.UPPER_SWEEP_ANGLE_DEG,
                 color = markerArcColor,
-                stroke = markerStroke,
+                stroke = markerStrokeForGlyph,
                 alpha = alpha,
             )
         }
@@ -1251,7 +1278,7 @@ private fun DrawScope.drawStarGlyph(
                     startAngle = startAngle,
                     sweepAngle = sweepAngle,
                     color = motifColorOverride,
-                    stroke = markerStroke,
+                    stroke = markerStrokeForGlyph,
                     alpha = alpha,
                 )
             }

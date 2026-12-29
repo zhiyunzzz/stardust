@@ -193,6 +193,23 @@ private fun dimFraction(brightness: Float, floor: Float): Float {
     return ((1f - brightness) / (1f - low)).coerceIn(0f, 1f)
 }
 
+/** Quiet-demotion factors for whisper stars; pure so tests can pin the visual contract. */
+object StarWhisperVisual {
+    /** Whole-glyph alpha multiplier (body, dot, and both marker arcs). */
+    const val ALPHA_FACTOR = 0.55f
+
+    /** Stroke-width multiplier for outlines and marker arcs; dots and links are untouched. */
+    const val STROKE_FACTOR = 0.72f
+
+    fun alpha(baseAlpha: Float, isWhisper: Boolean): Float {
+        val clamped = baseAlpha.coerceIn(0f, 1f)
+        return if (isWhisper) clamped * ALPHA_FACTOR else clamped
+    }
+
+    fun strokeWidth(baseWidth: Float, isWhisper: Boolean): Float =
+        if (isWhisper) baseWidth * STROKE_FACTOR else baseWidth
+}
+
 /**
  * Pre-computed render data for one star. Colours are resolved once per
  * snapshot; the Canvas only draws flat glyphs, never radial glows or particles.
@@ -218,6 +235,8 @@ data class StarGlyph(
     val motifColor: Color? = null,
     /** Optional icon override from status preferences (`DOT` / `RING` / `CORE_RING`). */
     val iconOverride: StarStatusIcon? = null,
+    /** Whisper stars are demoted in alpha/stroke while keeping their resolved colour. */
+    val isWhisper: Boolean = false,
 )
 
 /**
@@ -351,6 +370,7 @@ fun buildStarMapScene(
     motifIds: Set<String> = emptySet(),
     statusIcons: Map<StarStatus, StarStatusIcon> = emptyMap(),
     customStarVisuals: Map<String, Pair<Color, StarStatusIcon>> = emptyMap(),
+    whisperIds: Set<String> = emptySet(),
 ): StarMapScene {
     val density = densityPx.coerceAtLeast(0.1f)
     val colorMap = categoryColorMap(categories, palette)
@@ -373,6 +393,7 @@ fun buildStarMapScene(
             isMotif = isMotif,
             motifColor = if (isMotif) motifArcColor else null,
             iconOverride = customVisual?.second ?: statusIcons[node.status],
+            isWhisper = node.id in whisperIds,
         )
         glyphsById[node.id] = glyph
         glyph

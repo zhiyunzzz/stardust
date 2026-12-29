@@ -7,6 +7,8 @@ import com.stardust.app.core.entry.SharedPreferencesTileIconStore
 import com.stardust.app.core.entry.TileIconPreferences
 import com.stardust.app.core.motif.SharedPreferencesStarMotifStore
 import com.stardust.app.core.motif.StarMotifPreferences
+import com.stardust.app.core.roles.SharedPreferencesStarRoleStore
+import com.stardust.app.core.roles.StarRolePreferences
 import com.stardust.app.core.status.SharedPreferencesStarStatusStore
 import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.theme.ThemeDefaults
@@ -86,6 +88,11 @@ class AppContainer(
     /** Motif-marked star IDs; persisted in independent SharedPreferences without Room changes. */
     val motifPreferences: StarMotifPreferences by lazy {
         StarMotifPreferences(SharedPreferencesStarMotifStore(appContext))
+    }
+
+    /** Mother-star / whisper-star IDs; local-only SharedPreferences, independent of Room. */
+    val rolePreferences: StarRolePreferences by lazy {
+        StarRolePreferences(SharedPreferencesStarRoleStore(appContext))
     }
 
     /** Control-center tile icon choice; persisted outside Room and independent of desktop shortcuts. */
