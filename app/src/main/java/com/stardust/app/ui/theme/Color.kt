@@ -6,6 +6,22 @@ import androidx.compose.ui.graphics.toArgb
 import com.stardust.app.core.theme.StarfieldMath
 
 /**
+ * Form C primary-action tokens carried by a theme spec. `null` on a palette
+ * means "derive from the standard semantic tokens" (older custom themes).
+ */
+@Immutable
+data class StardustPrimaryActionTone(
+    val enabledFill: Color,
+    val enabledBorder: Color,
+    val enabledInk: Color,
+    val pressedFill: Color,
+    val pressedBorder: Color,
+    val pressedInk: Color,
+    val disabledBorder: Color,
+    val disabledInk: Color,
+)
+
+/**
  * Semantic colour tokens for the Stardust "quiet night sky" visual language.
  *
  * Values mirror docs/DESIGN_SYSTEM.md §1. Components should read these tokens
@@ -42,30 +58,49 @@ data class StardustPalette(
      * palettes keep [isNightVision] true so the final mapping happens once.
      */
     val starNightBlend: Float = 0f,
+    /** Recessed input surface; defaults to [backgroundTop] for locked palettes. */
+    val surfaceRecessed: Color = backgroundTop,
+    /** Form C action tokens from the theme spec; null falls back to derived tone. */
+    val primaryAction: StardustPrimaryActionTone? = null,
+    /** Theme-spec selection press tokens; null keeps the legacy derived fallback. */
+    val selectionToneFill: Color? = null,
+    val selectionTonePressFill: Color? = null,
+    val selectionToneOutline: Color? = null,
+    val selectionToneIndicatorBar: Color? = null,
+    /** Disabled control outline/ink tokens; null falls back to the form-C / legacy tone. */
+    val controlDisabledBorder: Color? = null,
+    val controlDisabledText: Color? = null,
 )
 
-/** Default Deep Space palette. */
+/** Default Obsidian palette (also the fallback before a theme spec is loaded). */
 val DeepSpacePalette = StardustPalette(
     isNightVision = false,
-    backgroundTop = Color(0xFF050607),
-    backgroundMid = Color(0xFF08090C),
-    backgroundBottom = Color(0xFF0B0D11),
+    backgroundTop = Color(0xFF050608),
+    backgroundMid = Color(0xFF06080B),
+    backgroundBottom = Color(0xFF080A0D),
     nebulaCool = Color(0x00000000), // Nebula washes off: flat obsidian, no blue haze
     nebulaWarm = Color(0x00000000),
-    surfaceSheet = Color(0xFF101216),
-    surfaceElevated = Color(0xFF16181E),
-    scrim = Color(0x8F040507), // rgba(4,5,7,0.56)
-    hairline = Color(0x12FFFFFF), // rgba(255,255,255,0.07)
-    hairlineStrong = Color(0x24FFFFFF), // rgba(255,255,255,0.14)
-    textPrimary = Color(0xFFE9EBEF),
-    textSecondary = Color(0xFF969DAA),
-    textMuted = Color(0xFF7E8694),
-    tickMuted = Color(0xFF4B5464),
+    surfaceSheet = Color(0xFF0E1015),
+    surfaceElevated = Color(0xFF14171E),
+    surfaceRecessed = Color(0xFF090B0F),
+    scrim = Color(0x8F050608), // rgba(5,6,8,0.56)
+    hairline = Color(0xFF1D2129),
+    hairlineStrong = Color(0xFF2A303B),
+    textPrimary = Color(0xFFDCE1EA),
+    textSecondary = Color(0xFF8F98A8),
+    textMuted = Color(0xFF788296),
+    tickMuted = Color(0xFF4E5665),
     accentPrimary = Color(0xFFE9EBEF),
     onAccent = Color(0xFF08090C),
     dangerMuted = Color(0xFFA84440),
     dangerText = Color(0xFFCC625D),
     dangerSurface = Color(0x1FA84440), // rgba(168,68,64,0.12)
+    selectionToneFill = Color(0xFF1A2029),
+    selectionTonePressFill = Color(0xFF212834),
+    selectionToneOutline = Color(0xFF7D8AA0),
+    selectionToneIndicatorBar = Color(0xFF8EA4C8),
+    controlDisabledBorder = Color(0xFF252B35),
+    controlDisabledText = Color(0xFF626B7A),
 )
 
 /**
@@ -92,8 +127,14 @@ val NightVisionPalette = StardustPalette(
     accentPrimary = Color(0xFFB85E58),
     onAccent = Color(0xFF120606),
     dangerMuted = Color(0xFFA84440),
-    dangerText = Color(0xFFCC625D),
+    dangerText = Color(0xFFC77A74),
     dangerSurface = Color(0x1FA84440), // rgba(168,68,64,0.12)
+    selectionToneFill = Color(0xFF260F0F),
+    selectionTonePressFill = Color(0xFF2D1413),
+    selectionToneOutline = Color(0xFF9A5A55),
+    selectionToneIndicatorBar = Color(0xFFB85E58),
+    controlDisabledBorder = Color(0xFF623835),
+    controlDisabledText = Color(0xFF9A5A55),
     starNightBlend = 1f,
 )
 
@@ -129,3 +170,10 @@ object StarSpectrum {
  * warm-brown band (#8C3F3A..#CB6F68). Alpha is preserved.
  */
 fun nightVisionStarColor(color: Color): Color = Color(StarfieldMath.nightVisionArgb(color.toArgb()))
+
+/**
+ * Display-only mapping for stored mineral/status swatches. Night Vision renders
+ * every user-visible colour sample inside its red band; the persisted hex stays raw.
+ */
+fun StardustPalette.displaySwatchColor(raw: Color): Color =
+    if (isNightVision) nightVisionStarColor(raw) else raw

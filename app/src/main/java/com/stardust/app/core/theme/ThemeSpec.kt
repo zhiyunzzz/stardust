@@ -34,6 +34,15 @@ data class ThemeSpec(val root: JsonValue.Obj) {
         return current
     }
 
+    /** Optional read used for keys added after v1 (older exported specs omit them). */
+    fun stringOrNull(path: String): String? {
+        var current: JsonValue = root
+        for (part in path.split('.')) {
+            current = current.asObject()?.fields?.get(part) ?: return null
+        }
+        return current.asString()
+    }
+
     val name: String get() = string("meta.name")
     val origin: String get() = string("meta.origin")
     val appearance: String get() = string("appearance")
@@ -48,6 +57,9 @@ data class ThemeSpec(val root: JsonValue.Obj) {
         val out = ArrayList<PaletteColor>(24)
         for (key in listOf("canvas", "top", "mid", "bottom")) out += PaletteColor("palette.background.$key", hex("background", key))
         for (key in listOf("sheet", "elevated", "scrim")) out += PaletteColor("palette.surface.$key", hex("surface", key))
+        p.getValue("surface").asObject()!!.fields["recessed"]?.asString()?.let { hex ->
+            out += PaletteColor("palette.surface.recessed", hex)
+        }
         for (key in listOf("hairline", "hairlineStrong", "link")) out += PaletteColor("palette.line.$key", hex("line", key))
         for (key in listOf("primary", "secondary", "muted", "tick")) out += PaletteColor("palette.text.$key", hex("text", key))
         for (key in listOf("primary", "onPrimary")) out += PaletteColor("palette.accent.$key", hex("accent", key))
@@ -55,6 +67,18 @@ data class ThemeSpec(val root: JsonValue.Obj) {
         out += PaletteColor("palette.stars.uncategorized", hex("stars", "uncategorized"))
         val minerals = p.getValue("stars").asObject()!!.fields.getValue("minerals").asArray()!!.items
         minerals.forEachIndexed { i, v -> out += PaletteColor("palette.stars.minerals[$i]", v.asString()!!) }
+        for ((section, keys) in listOf(
+            "primaryAction" to listOf(
+                "enabledFill", "enabledBorder", "enabledInk", "pressedFill",
+                "pressedBorder", "pressedInk", "disabledBorder", "disabledInk",
+            ),
+            "selection" to listOf("fill", "pressFill", "outline", "indicatorBar", "disabledBorder", "disabledText"),
+        )) {
+            val fields = p[section]?.asObject()?.fields ?: continue
+            for (key in keys) {
+                fields[key]?.asString()?.let { out += PaletteColor("palette.$section.$key", it) }
+            }
+        }
         return out
     }
 

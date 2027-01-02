@@ -44,7 +44,10 @@ object StarAutoLayout {
      * the rest. Deleting a star removes its slot; the remaining order stays
      * deterministic.
      */
-    fun layout(stars: List<StarEntity>): Map<String, StarLayoutPoint> {
+    fun layout(
+        stars: List<StarEntity>,
+        whisperIds: Set<String> = emptySet(),
+    ): Map<String, StarLayoutPoint> {
         val ordered = stars.sortedWith(
             compareBy<StarEntity> { it.createdAt }.thenBy { it.id },
         )
@@ -54,6 +57,24 @@ object StarAutoLayout {
                 StarLayoutPoint(star.posX.toFloat(), star.posY.toFloat())
             } else {
                 positionFor(index)
+            }
+        }
+        if (whisperIds.isNotEmpty()) {
+            // Whisper stars that are not pinned manually leave the core and
+            // are placed on the outer ring around the non-whisper centroid.
+            // Manually pinned stars (whisper or not) are never moved.
+            val autoWhispers = ordered.filter { !it.isManualPos && it.id in whisperIds }
+            if (autoWhispers.isNotEmpty()) {
+                val core = ordered.filter { it.id !in whisperIds }
+                    .map { result.getValue(it.id) }
+                val manualWhispers = ordered.filter { it.isManualPos && it.id in whisperIds }
+                    .map { result.getValue(it.id) }
+                val placed = WhisperRingLayout.place(
+                    core = core,
+                    manualWhispers = manualWhispers,
+                    autoWhisperIds = autoWhispers.map { it.id },
+                )
+                for ((id, point) in placed) result[id] = point
             }
         }
         return result

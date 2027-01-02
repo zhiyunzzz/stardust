@@ -57,12 +57,13 @@ object StardustIcons {
         moveTo(7.5f, 12f); lineTo(16.5f, 12f)
     }
 
-    /** Fit the whole constellation into the viewport. */
+    /** Recenter and fit the whole constellation: universal map crosshair/locate reticle. */
     val FitAll: ImageVector = stardustIcon("FitAll") {
-        moveTo(4f, 9f); lineTo(4f, 4f); lineTo(9f, 4f)
-        moveTo(15f, 4f); lineTo(20f, 4f); lineTo(20f, 9f)
-        moveTo(20f, 15f); lineTo(20f, 20f); lineTo(15f, 20f)
-        moveTo(9f, 20f); lineTo(4f, 20f); lineTo(4f, 15f)
+        circle(12f, 12f, 6f)
+        moveTo(12f, 2.75f); lineTo(12f, 6f)
+        moveTo(12f, 18f); lineTo(12f, 21.25f)
+        moveTo(2.75f, 12f); lineTo(6f, 12f)
+        moveTo(18f, 12f); lineTo(21.25f, 12f)
         dot(12f, 12f)
     }
 

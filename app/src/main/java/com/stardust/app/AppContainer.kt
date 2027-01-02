@@ -9,6 +9,9 @@ import com.stardust.app.core.motif.SharedPreferencesStarMotifStore
 import com.stardust.app.core.motif.StarMotifPreferences
 import com.stardust.app.core.roles.SharedPreferencesStarRoleStore
 import com.stardust.app.core.roles.StarRolePreferences
+import com.stardust.app.core.settings.SharedPreferencesSettingsStore
+import com.stardust.app.core.settings.SettingsStore
+import com.stardust.app.core.settings.StardustSettingsPreferences
 import com.stardust.app.core.status.SharedPreferencesStarStatusStore
 import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.theme.ThemeDefaults
@@ -32,6 +35,7 @@ import com.stardust.app.lan.LanServerController
 import com.stardust.app.platform.update.AndroidApkInstaller
 import com.stardust.app.platform.update.AndroidUpdateDownloader
 import com.stardust.app.platform.update.GitHubReleaseSource
+import com.stardust.app.ui.settings.LanWorkbenchLayoutPreferences
 import java.io.File
 import java.util.UUID
 
@@ -104,6 +108,22 @@ class AppContainer(
         TileIconPreferences(SharedPreferencesTileIconStore(appContext))
     }
 
+    /**
+     * 用户设置（飞行模式策略、空白处手势、点击/长按特效、30 天暗化、减动效、
+     * 默认分类与默认夜视）。独立 `stardust_settings` SharedPreferences，
+     * 不触碰 Room、ThemeSpec 文件与焦点会话快照。
+     */
+    val settingsPreferences: StardustSettingsPreferences by lazy {
+        StardustSettingsPreferences(SharedPreferencesSettingsStore(appContext))
+    }
+
+    /** 手机端 LAN 工作台定制的布局密度键（同一 `stardust_settings` 文件）。 */
+    private val settingsStore: SettingsStore by lazy { SharedPreferencesSettingsStore(appContext) }
+
+    internal val lanWorkbenchLayoutPreferences: LanWorkbenchLayoutPreferences by lazy {
+        LanWorkbenchLayoutPreferences(settingsStore)
+    }
+
     private val focusPrefsStore by lazy { appContext.focusPrefsStore() }
 
     private val focusDndManager: FocusDndManager by lazy {
@@ -125,6 +145,7 @@ class AppContainer(
             loadCategory = categoryRepository::getById,
             loadFocusRecord = focusRepository::getById,
             insertFocusRecord = focusRepository::insert,
+            defaultNightVision = { settingsPreferences.settings.value.focusDefaultNightVision },
         )
     }
 

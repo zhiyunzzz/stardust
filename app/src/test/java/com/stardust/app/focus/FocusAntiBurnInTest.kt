@@ -67,12 +67,15 @@ class FocusAntiBurnInTest {
     }
 
     @Test
-    fun disabledMotion_freezesEveryShiftAtZero() {
+    fun disabledMotion_keepsBurnInShiftForEveryTick() {
         for (tick in -3L..12L) {
-            assertEquals(FocusShift(0f, 0f), FocusAntiBurnIn.shiftFor(tick, motionEnabled = false))
+            val shift = FocusAntiBurnIn.shiftFor(tick, motionEnabled = false)
+            assertEquals(FocusAntiBurnIn.shiftFor(tick, motionEnabled = true), shift)
+            assertTrue(abs(shift.xDp) in 2f..4f)
+            assertTrue(abs(shift.yDp) in 2f..4f)
         }
         assertEquals(
-            FocusShift(0f, 0f),
+            FocusShift(4f, -4f),
             FocusAntiBurnIn.clampShift(4f, -4f, motionEnabled = false),
         )
     }
@@ -131,10 +134,26 @@ class FocusAntiBurnInTest {
     }
 
     @Test
-    fun shiftForElapsed_respectsDisabledMotionAndLooksNormalOutsideTheWindow() {
+    fun shiftForElapsed_keepsBurnInShiftWhenMotionIsDisabledAndIgnoresHoldWindow() {
+        val before = FocusAntiBurnIn.shiftFor(0L, motionEnabled = true)
+        val after = FocusAntiBurnIn.shiftFor(1L, motionEnabled = true)
+        // Hard-cut colour switch: no in-flight transition, so the 45s tick
+        // steps immediately even though the old transition window is passed.
         assertEquals(
-            FocusShift(0f, 0f),
+            before,
+            FocusAntiBurnIn.shiftForElapsed(44_900L, false, 44_900L, 320L),
+        )
+        assertEquals(
+            after,
             FocusAntiBurnIn.shiftForElapsed(45_000L, false, 44_900L, 320L),
+        )
+        assertEquals(
+            after,
+            FocusAntiBurnIn.shiftForElapsed(45_000L, false, null, 0L),
+        )
+        assertEquals(
+            before,
+            FocusAntiBurnIn.shiftForElapsed(45_000L, true, 44_900L, 320L),
         )
         assertEquals(
             FocusAntiBurnIn.shiftFor(2L, motionEnabled = true),

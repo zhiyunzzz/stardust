@@ -9,7 +9,13 @@ data class FocusShift(
 
 /**
  * Pixel-shift choreography for the dimmed focus screen. Offsets stay inside
- * ±2–4dp on each axis; reduced motion / battery saver freezes at (0, 0).
+ * ±2–4dp on each axis.
+ *
+ * This is OLED burn-in protection rather than decorative motion, so the shift
+ * keeps stepping even when [motionEnabled] is false (reduced motion / battery
+ * saver). The night-vision transition hold only applies while motion is
+ * enabled: with motion disabled the colour switch is a hard cut, so there is
+ * no in-flight transition to freeze the offset for.
  */
 object FocusAntiBurnIn {
     const val MIN_SHIFT_DP = 2f
@@ -28,8 +34,8 @@ object FocusAntiBurnIn {
 
     val patternSize: Int get() = pattern.size
 
+    @Suppress("UNUSED_PARAMETER")
     fun shiftFor(tick: Long, motionEnabled: Boolean): FocusShift {
-        if (!motionEnabled) return FocusShift(0f, 0f)
         val index = Math.floorMod(tick, pattern.size.toLong()).toInt()
         return clampShift(pattern[index].xDp, pattern[index].yDp, motionEnabled = true)
     }
@@ -42,6 +48,8 @@ object FocusAntiBurnIn {
      * transition began. A 45s boundary that lands inside a 320ms/240ms
      * night-vision transition is therefore applied only after the transition
      * has finished — the pixel shift never steps while colours are changing.
+     * When [motionEnabled] is false the colour transition is a hard cut, so
+     * the hold window is ignored and the burn-in tick advances normally.
      */
     fun shiftForElapsed(
         elapsedMillis: Long,
@@ -49,17 +57,20 @@ object FocusAntiBurnIn {
         transitionStartMillis: Long? = null,
         transitionDurationMillis: Long = 0L,
     ): FocusShift {
-        if (!motionEnabled) return FocusShift(0f, 0f)
         val elapsed = elapsedMillis.coerceAtLeast(0L)
         val tick = elapsed / SHIFT_INTERVAL_MILLIS
-        val heldTick = transitionStartMillis
-            ?.takeIf { start ->
-                start >= 0L &&
-                    transitionDurationMillis > 0L &&
-                    elapsed >= start &&
-                    elapsed - start < transitionDurationMillis
-            }
-            ?.div(SHIFT_INTERVAL_MILLIS)
+        val heldTick = if (!motionEnabled) {
+            null
+        } else {
+            transitionStartMillis
+                ?.takeIf { start ->
+                    start >= 0L &&
+                        transitionDurationMillis > 0L &&
+                        elapsed >= start &&
+                        elapsed - start < transitionDurationMillis
+                }
+                ?.div(SHIFT_INTERVAL_MILLIS)
+        }
         val effectiveTick = heldTick ?: tick
         return shiftFor(effectiveTick, motionEnabled = true)
     }
@@ -67,14 +78,14 @@ object FocusAntiBurnIn {
     /**
      * Clamps each axis into [±2, ±4]dp while preserving sign. A zero input
      * stays zero (no invented direction); non-finite input degrades to zero.
-     * When motion is disabled the whole shift freezes at zero.
+     * The shift is burn-in protection and is not gated by [motionEnabled].
      */
+    @Suppress("UNUSED_PARAMETER")
     fun clampShift(
         xDp: Float,
         yDp: Float,
         motionEnabled: Boolean = true,
     ): FocusShift {
-        if (!motionEnabled) return FocusShift(0f, 0f)
         return FocusShift(clampAxis(xDp), clampAxis(yDp))
     }
 

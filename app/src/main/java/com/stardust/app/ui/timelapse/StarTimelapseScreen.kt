@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
+import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.components.stardustSkyBackground
@@ -75,6 +76,7 @@ fun StarTimelapseScreen(
     systemMode: StarfieldSystemMode,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
 ) {
     val colors = StardustTheme.colors
     val icons = StardustIcons
@@ -199,6 +201,8 @@ fun StarTimelapseScreen(
                     viewport = viewport,
                     canvasSize = canvasSize,
                     systemMode = systemMode,
+                    statusIcons = statusConfig.icons,
+                    statusIconOverrides = statusConfig.starIconOverrides(),
                     modifier = Modifier.fillMaxSize(),
                 )
             }

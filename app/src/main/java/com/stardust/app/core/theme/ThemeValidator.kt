@@ -71,8 +71,12 @@ data class ThemeValidationResult(val spec: ThemeSpec?, val violations: List<Them
  * Validation pipeline: structural schema → locked values (schema const) →
  * standard-only Chroma Guard → WCAG AA on the exact 25 pairs. Night Vision is
  * structurally checked but explicitly exempt from all automatic color gates.
+ * A persisted or imported Night Vision theme from before the danger-text
+ * lock change is normalized to the current lock before schema validation.
  */
 object ThemeValidator {
+    private const val LEGACY_NV_DANGER_TEXT = "#CC625D"
+    private const val NV_DANGER_TEXT = "#C77A74"
     private val TEXT_FOREGROUNDS = listOf("text.primary", "text.secondary", "text.muted", "danger.text")
     private val BACKGROUNDS = listOf(
         "background.canvas", "background.top", "background.mid", "background.bottom",
@@ -86,8 +90,9 @@ object ThemeValidator {
     }
 
     fun validate(raw: JsonValue, defaults: ThemeDefaults): ThemeValidationResult {
+        val normalized = normalizeLegacyNightVisionDangerText(raw)
         val schema = defaults.schema
-        val schemaIssues = schema.validate(raw)
+        val schemaIssues = schema.validate(normalized)
         if (schemaIssues.isNotEmpty()) {
             return ThemeValidationResult(
                 null,
@@ -101,7 +106,7 @@ object ThemeValidator {
                 },
             )
         }
-        val canonical = ThemeSpec.fromJson(raw as JsonValue.Obj)
+        val canonical = ThemeSpec.fromJson(normalized as JsonValue.Obj)
         if (canonical.isNightVision) return ThemeValidationResult(canonical, emptyList())
 
         val violations = ArrayList<ThemeViolation>()
@@ -169,6 +174,24 @@ object ThemeValidator {
             )
         }
         return ThemeValidationResult(canonical.takeIf { violations.isEmpty() }, violations)
+    }
+
+    private fun normalizeLegacyNightVisionDangerText(raw: JsonValue): JsonValue {
+        val spec = raw as? JsonValue.Obj ?: return raw
+        if ((spec.fields["appearance"] as? JsonValue.Str)?.value != "nightVision") return spec
+        val nightVision = spec.fields["nightVision"] as? JsonValue.Obj ?: return spec
+        val danger = nightVision.fields["danger"] as? JsonValue.Obj ?: return spec
+        val text = danger.fields["text"] as? JsonValue.Str ?: return spec
+        if (!text.value.equals(LEGACY_NV_DANGER_TEXT, ignoreCase = true)) return spec
+        val migratedDanger = JsonValue.Obj(LinkedHashMap(danger.fields).also {
+            it["text"] = JsonValue.Str(NV_DANGER_TEXT)
+        })
+        val migratedNightVision = JsonValue.Obj(LinkedHashMap(nightVision.fields).also {
+            it["danger"] = migratedDanger
+        })
+        return JsonValue.Obj(LinkedHashMap(spec.fields).also {
+            it["nightVision"] = migratedNightVision
+        })
     }
 
     public fun round3(value: Double): Double = Math.round(value * 1000.0) / 1000.0

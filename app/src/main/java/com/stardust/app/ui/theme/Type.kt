@@ -74,6 +74,7 @@ val StardustType = StardustTypography(
         fontSize = 10.sp,
         lineHeight = 13.sp,
         letterSpacing = 0.22.em,
+        fontFeatureSettings = "tnum",
     ),
     focusDate = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -90,12 +91,14 @@ val StardustType = StardustTypography(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.08.em,
+        fontFeatureSettings = "tnum",
     ),
     pageTitle = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 17.sp,
         lineHeight = 24.sp,
+        fontFeatureSettings = "tnum",
     ),
     brandWordmark = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -103,18 +106,21 @@ val StardustType = StardustTypography(
         fontSize = 16.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.06.em,
+        fontFeatureSettings = "tnum",
     ),
     body = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 14.5.sp,
         lineHeight = 22.sp,
+        fontFeatureSettings = "tnum",
     ),
     bodyCompact = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 19.sp,
+        fontFeatureSettings = "tnum",
     ),
     starShortTitle = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -122,6 +128,7 @@ val StardustType = StardustTypography(
         fontSize = 11.5.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.01.em,
+        fontFeatureSettings = "tnum",
     ),
     numericMeta = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -137,6 +144,7 @@ val StardustType = StardustTypography(
         fontSize = 11.5.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.08.em,
+        fontFeatureSettings = "tnum",
     ),
     celestialTick = TextStyle(
         fontFamily = FontFamily.SansSerif,

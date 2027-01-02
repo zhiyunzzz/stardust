@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 星记空态六芒星仪（方案 A · reticle_hexagram）。56dp 单色母版：
+     两枚严格同心、反向交叠的正三角构成六芒星轮廓；四向正交主刻线留在外圈，
+     内端与星体断隙、不戳核；中心菱形微核收紧视线。整幅仅由 Butt/Miter 描边构成，
+     无圆环、无 group、无渐变、无阴影。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp"
+    android:height="56dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <!-- 六芒星 · 正三角（顶点在上，外接半径 17，中心 28,28）。 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="miter"
+        android:strokeMiterLimit="4"
+        android:pathData="M28,11 L42.72,36.5 L13.28,36.5 Z" />
+    <!-- 六芒星 · 倒三角（顶点在下，与正三角共用同心与半径）。 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.25"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="miter"
+        android:strokeMiterLimit="4"
+        android:pathData="M28,45 L42.72,19.5 L13.28,19.5 Z" />
+    <!-- 四向正交主刻线：半径 25.5 → 20.5，外端距画幅 2.5 留安全边距，
+         内端与星体轮廓保留 3.5 的清晰断隙。主刻线略重（1.5）。 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="butt"
+        android:pathData="M28,2.5 L28,7.5 M53.5,28 L48.5,28 M28,53.5 L28,48.5 M2.5,28 L7.5,28" />
+    <!-- 中心菱形微核：半对角线 3.2，收紧而不喧宾；线宽最细（1）。 -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="miter"
+        android:strokeMiterLimit="4"
+        android:pathData="M28,24.8 L31.2,28 L28,31.2 L24.8,28 Z" />
+</vector>

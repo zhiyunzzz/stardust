@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.annotation.DrawableRes
 import com.stardust.app.R
 import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.theme.StardustTheme
@@ -113,7 +114,10 @@ fun StardustTopBar(
  * slogans, no cards, no illustrations.
  */
 @Composable
-fun StardustEmptyHint(modifier: Modifier = Modifier) {
+fun StardustEmptyHint(
+    modifier: Modifier = Modifier,
+    @DrawableRes drawableRes: Int = R.drawable.ic_empty_reticle,
+) {
     val colors = StardustTheme.colors
     Box(
         modifier = modifier,
@@ -121,7 +125,7 @@ fun StardustEmptyHint(modifier: Modifier = Modifier) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                painter = painterResource(R.drawable.ic_empty_reticle),
+                painter = painterResource(drawableRes),
                 contentDescription = null,
                 modifier = Modifier.size(56.dp),
                 tint = colors.tickMuted.copy(alpha = 0.72f),

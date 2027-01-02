@@ -20,9 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.stardust.app.BuildConfig
 import com.stardust.app.ui.components.StardustIconButton
 import com.stardust.app.ui.icons.StardustIcons
-import com.stardust.app.ui.starmap.InlineNote
 import com.stardust.app.ui.starmap.SectionLabel
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
@@ -65,6 +65,12 @@ internal fun ThemeSettingsScreen(
                 style = StardustType.pageTitle,
                 color = colors.textPrimary,
             )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "星记 ${BuildConfig.VERSION_NAME}",
+                style = StardustType.numericMeta,
+                color = colors.textMuted,
+            )
         }
         HorizontalDivider(thickness = stardustHairline(), color = colors.hairline)
         Column(
@@ -74,11 +80,15 @@ internal fun ThemeSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            InlineNote("在此切换内置曜石预设、恢复默认，或导入/导出主题包；细节参数微调由局域网工作台承接。")
             SectionLabel("主题预设与主题包")
             ThemeSettingsBlock()
-            SectionLabel("视觉基线")
-            InlineNote("深曜石仪器风 · 细线分隔 · tabular-nums 等宽数字 · 无发光/无毛玻璃模糊。")
+            SectionLabel("局域网工作台编辑")
+            LanWorkbenchControlCard(
+                heading = "局域网工作台 · 光学暗房编辑",
+                startLabel = "启动局域网工作台",
+                compactEditGate = true,
+                modifier = Modifier.padding(top = 6.dp),
+            )
             Spacer(Modifier.height(24.dp))
         }
     }

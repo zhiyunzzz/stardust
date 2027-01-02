@@ -2,6 +2,7 @@ package com.stardust.app.ui.starmap
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import com.stardust.app.core.status.StarStatusIcon
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.ui.theme.DeepSpacePalette
@@ -171,14 +172,105 @@ class StarMarkerArcsTest {
         assertEquals(emptySet<String>(), emptySel.peerMotifIds)
     }
 
-    private fun star(id: String, x: Float, y: Float, parent: String? = null) = StarEntity(
+    @Test
+    fun buildStarMapScene_statusArcOptIn_isColourIndependentAndDefaultsOff() {
+        val snapshot = StarRenderSnapshot.build(
+            listOf(
+                star("raw", 0f, 0f),
+                star("incubating", 20f, 0f, status = StarStatus.INCUBATING),
+                star("landed", 40f, 0f, status = StarStatus.LANDED),
+            ),
+            now,
+        )
+        val defaultScene = buildStarMapScene(
+            snapshot = snapshot,
+            categories = emptyList(),
+            palette = DeepSpacePalette,
+            densityPx = 1f,
+            statusIcons = mapOf(
+                StarStatus.RAW to StarStatusIcon.DOT,
+                StarStatus.INCUBATING to StarStatusIcon.SPARK_4,
+                StarStatus.LANDED to StarStatusIcon.HEXAGRAM,
+            ),
+        )
+        assertTrue(defaultScene.stars.all { !it.showStatusArc })
+        assertTrue(defaultScene.stars.all { it.statusColor == null })
+
+        val enabledScene = buildStarMapScene(
+            snapshot = snapshot,
+            categories = emptyList(),
+            palette = DeepSpacePalette,
+            densityPx = 1f,
+            statusIcons = mapOf(
+                StarStatus.RAW to StarStatusIcon.DOT,
+                StarStatus.INCUBATING to StarStatusIcon.SPARK_4,
+                StarStatus.LANDED to StarStatusIcon.HEXAGRAM,
+            ),
+            showStatusArcs = true,
+        )
+        assertTrue(enabledScene.stars.all { it.showStatusArc })
+        assertTrue(enabledScene.stars.all { it.statusColor == null })
+    }
+
+    @Test
+    fun buildStarMapScene_motherAndMotifIds_shareTheLowerArc() {
+        val snapshot = StarRenderSnapshot.build(
+            listOf(
+                star("motif", 0f, 0f),
+                star("mother", 20f, 0f),
+                star("plain", 40f, 0f),
+            ),
+            now,
+        )
+        val scene = buildStarMapScene(
+            snapshot = snapshot,
+            categories = emptyList(),
+            palette = NightVisionPalette,
+            densityPx = 1f,
+            motifIds = setOf("motif"),
+            motherIds = setOf("mother"),
+        )
+        val byId = scene.stars.associateBy { it.node.id }
+        val nightInk = StarMarkerArcs.motifColorFor(NightVisionPalette)
+        for (id in listOf("motif", "mother")) {
+            assertTrue(byId.getValue(id).isMotif)
+            assertColorEquals(nightInk, byId.getValue(id).motifColor!!)
+        }
+        assertFalse(byId.getValue("plain").isMotif)
+        assertNull(byId.getValue("plain").motifColor)
+    }
+
+    @Test
+    fun whisperVisual_demotesFillAndMarkerStrokeWithSharedContract() {
+        val baseStrokeWidth = 1.5f
+        assertEquals(0.55f, StarWhisperVisual.alpha(1f, isWhisper = true), 1e-4f)
+        assertEquals(
+            baseStrokeWidth * 0.72f,
+            StarWhisperVisual.strokeWidth(baseStrokeWidth, isWhisper = true),
+            1e-4f,
+        )
+        assertEquals(1f, StarWhisperVisual.alpha(1f, isWhisper = false), 1e-4f)
+        assertEquals(
+            baseStrokeWidth,
+            StarWhisperVisual.strokeWidth(baseStrokeWidth, isWhisper = false),
+            1e-4f,
+        )
+    }
+
+    private fun star(
+        id: String,
+        x: Float,
+        y: Float,
+        parent: String? = null,
+        status: StarStatus = StarStatus.RAW,
+    ) = StarEntity(
         id = id,
         content = id,
         parentId = parent,
         posX = x.toDouble(),
         posY = y.toDouble(),
         isManualPos = true,
-        status = StarStatus.RAW,
+        status = status,
         createdAt = 1L,
         updatedAt = 1L,
         lastInteractedAt = now,

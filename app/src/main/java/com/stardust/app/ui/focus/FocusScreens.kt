@@ -2,6 +2,8 @@ package com.stardust.app.ui.focus
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -11,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,11 +56,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.stardust.app.core.status.StarStatusConfig
+import com.stardust.app.core.settings.AirplanePolicy
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarEntity
 import com.stardust.app.focus.ActiveFocus
@@ -88,6 +94,24 @@ import com.stardust.app.ui.starmap.starStatusLabel
 import com.stardust.app.ui.theme.NightVisionPalette
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.StardustPrimaryCSpec
+import com.stardust.app.ui.theme.blendSrgb
+import com.stardust.app.ui.theme.controlDisabledInk
+import com.stardust.app.ui.theme.controlOutline
+import com.stardust.app.ui.theme.formCPressAnimationSpec
+import com.stardust.app.ui.theme.pressFill
+import com.stardust.app.ui.theme.pressOutline
+import com.stardust.app.ui.theme.primaryCDisabledBorder
+import com.stardust.app.ui.theme.primaryCDisabledFill
+import com.stardust.app.ui.theme.primaryCDisabledInk
+import com.stardust.app.ui.theme.primaryCEnabledBorder
+import com.stardust.app.ui.theme.primaryCEnabledFill
+import com.stardust.app.ui.theme.primaryCEnabledInk
+import com.stardust.app.ui.theme.primaryCPressedBorder
+import com.stardust.app.ui.theme.primaryCPressedFill
+import com.stardust.app.ui.theme.primaryCPressedInk
+import com.stardust.app.ui.theme.selectionFill
+import com.stardust.app.ui.theme.selectionOutline
 import com.stardust.app.ui.theme.stardustHairline
 import com.stardust.app.ui.theme.motion.StardustMotionSpec
 import kotlinx.coroutines.coroutineScope
@@ -96,8 +120,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * S5 setup sheet. Pure flat surface, no blur: it stays inside the Compose tree
- * so the same content scales cleanly in the emulator and the 360dp device.
+ * Minimal focus setup sheet: duration chips and primary launch only.
+ * Zero blur, zero glow, high-contrast press inversion.
  */
 @Composable
 internal fun FocusSetupSheet(
@@ -123,12 +147,12 @@ internal fun FocusSetupSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .background(colors.surfaceSheet)
                 .border(
                     width = stardustHairline(),
                     color = colors.hairlineStrong,
-                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
                 )
                 .clickable(
                     interactionSource = sheetInteraction,
@@ -136,84 +160,39 @@ internal fun FocusSetupSheet(
                     onClick = {},
                 )
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "进入专注",
-                        style = StardustType.pageTitle,
-                        color = colors.textPrimary,
-                    )
-                    Text(
-                        text = "静默飞行、屏蔽打扰，让星星替你计时",
-                        style = StardustType.bodyCompact,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
+                Text(
+                    text = "专注时长",
+                    style = StardustType.pageTitle,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
                 ActionButton(text = "关闭", onClick = onDismiss)
             }
-            SectionLabel("专注时长")
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 260.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(top = 12.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val durationOptions =
-                        FocusDurations.presets + FocusDurations.UNLIMITED_MINUTES
-                    durationOptions.forEach { minutes ->
-                        ChoiceChip(
-                            label = if (FocusDurations.isUnlimited(minutes)) {
-                                "无限制"
-                            } else {
-                                "${minutes}m"
-                            },
-                            selected = draft.plannedMinutes == minutes,
-                            onClick = { onMinutesChanged(minutes) },
-                        )
-                    }
-                }
-                if (FocusDurations.isUnlimited(draft.plannedMinutes)) {
-                    InlineNote(
-                        text = "无限制模式不设倒计时，正向记录已专注时长，由你决定何时结束。",
-                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
-                    )
-                }
-                categories.forEach { category ->
-                    FocusToggleRow(
-                        label = category.name,
-                        selected = draft.categoryId == category.id,
-                        dot = parseCategoryColorHex(category.colorHex),
-                        onClick = {
-                            onCategoryChanged(
-                                if (draft.categoryId == category.id) null else category.id,
-                            )
+                val durationOptions = FocusDurations.presets + FocusDurations.UNLIMITED_MINUTES
+                durationOptions.forEach { minutes ->
+                    ChoiceChip(
+                        label = if (FocusDurations.isUnlimited(minutes)) {
+                            "无限制"
+                        } else {
+                            "${minutes}m"
                         },
+                        selected = draft.plannedMinutes == minutes,
+                        onClick = { onMinutesChanged(minutes) },
                     )
                 }
-                FocusToggleRow(
-                    label = "暗红夜视",
-                    selected = draft.nightVision,
-                    onClick = onNightVisionToggled,
-                    selectedBadge = true,
-                )
-                InlineNote(
-                    text = "暗红夜视只改变星点与连线光谱，界面保持曜石底色。",
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                )
             }
-            Spacer(modifier = Modifier.height(14.dp))
             FocusPrimaryButton(
-                text = "准备专注环境",
+                text = "启动专注",
                 modifier = Modifier.fillMaxWidth(),
                 onClick = onNext,
             )
@@ -233,6 +212,7 @@ internal fun FocusPreflightScreen(
     onOpenDndSettings: () -> Unit,
     onStart: () -> Unit,
     modifier: Modifier = Modifier,
+    airplanePolicy: AirplanePolicy = AirplanePolicy.REQUIRED,
     shift: FocusShift = FocusShift(0f, 0f),
     snapshot: StarRenderSnapshot? = null,
     categories: List<CategoryEntity> = emptyList(),
@@ -240,6 +220,7 @@ internal fun FocusPreflightScreen(
     systemMode: StarfieldSystemMode = StarfieldSystemMode(animatorEnabled = true, powerSaveMode = false),
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
+    motherIds: Set<String> = emptySet(),
     whisperIds: Set<String> = emptySet(),
     inspectedStarId: String? = null,
     onInspectStar: (String?) -> Unit = {},
@@ -331,14 +312,24 @@ internal fun FocusPreflightScreen(
                 motifIds = motifIds,
                 peerMotifIds = divergence?.peerMotifIds.orEmpty(),
                 whisperIds = whisperIds,
+                motherIds = motherIds,
                 idleStarAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
                 idleEdgeAlpha = FOCUS_PREFLIGHT_IDLE_ALPHA,
                 unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,
                 unselectedEdgeAlpha = FOCUS_UNSELECTED_EDGE_ALPHA,
                 peerMotifAlpha = FOCUS_PEER_MOTIF_ALPHA,
+                statusIcons = statusConfig.icons,
+                statusIconOverrides = statusConfig.starIconOverrides(),
+                showStatusArcs = true,
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        // 零模糊遮罩：大幅压暗下层星点与 -18° … -90° 刻度，夜视沿用暗红 canvasTop。
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.backgroundTop.copy(alpha = FOCUS_PREFLIGHT_SCRIM_ALPHA)),
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -380,63 +371,36 @@ internal fun FocusPreflightScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
-            InlineNote(
-                text = "先让环境安静下来。飞行模式开启并返回后，才能开始锁机专注。",
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
             PreflightSection(
                 title = "飞行模式",
-                status = if (airplaneModeOn) "已开启" else "未开启",
-                statusDanger = !airplaneModeOn,
-                description = if (airplaneModeOn) {
-                    "蜂窝网络已关闭，专注时不会弹出通话或消息。"
-                } else {
-                    "请前往系统飞行模式设置开启，再返回本页继续。"
+                status = when (airplanePolicy) {
+                    AirplanePolicy.REQUIRED -> if (airplaneModeOn) "已开启" else "未开启"
+                    AirplanePolicy.REMIND -> if (airplaneModeOn) "已开启" else "未开启 · 仅提醒"
+                    AirplanePolicy.IGNORE -> "不检查"
                 },
-                actionLabel = if (airplaneModeOn) "管理飞行模式" else "前往系统设置开启",
+                statusDanger = airplanePolicy != AirplanePolicy.IGNORE && !airplaneModeOn,
+                description = if (airplanePolicy == AirplanePolicy.REMIND && !airplaneModeOn) {
+                    "未开启飞行模式也可以开始，但通知与网络可能打断专注。"
+                } else {
+                    null
+                },
+                actionLabel = if (airplaneModeOn) "管理飞行模式" else "前往开启",
                 onAction = onOpenAirplaneSettings,
             )
             PreflightSection(
                 title = "勿扰访问权限",
                 status = if (dndAccessGranted) "已授权" else "未授权",
                 statusDanger = !dndAccessGranted,
-                description = if (dndAccessGranted) {
-                    "开始时记录当前勿扰状态，结束时只恢复由星记改动的部分。"
-                } else {
-                    "未授权也能专注；开启权限后，星记会在专注期间接管勿扰。"
-                },
+                description = null,
                 actionLabel = if (dndAccessGranted) "管理勿扰权限" else "去授权",
                 onAction = onOpenDndSettings,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .alpha(if (nightVision) 1f else 0f)
-                    .then(if (nightVision) Modifier else Modifier.clearAndSetSemantics {}),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NightVisionBadge("暗红夜视")
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "已启用 · 开始后星点转入暗红光谱",
-                    style = StardustType.bodyCompact,
-                    color = colors.textSecondary,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        if (!airplaneModeOn) {
-            Text(
-                text = "请先开启飞行模式并返回，开始按钮会在环境就绪后亮起。",
-                style = StardustType.bodyCompact,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(bottom = 10.dp),
             )
         }
         FocusPrimaryButton(
             text = "开始专注",
-            enabled = airplaneModeOn,
+            enabled = airplaneModeOn || airplanePolicy != AirplanePolicy.REQUIRED,
+            isTerminalPrimary = true,
+            motionEnabled = systemMode.motionEnabled,
             modifier = Modifier.fillMaxWidth(),
             onClick = onStart,
         )
@@ -447,8 +411,9 @@ internal fun FocusPreflightScreen(
                 content = inspectedStar?.content,
                 statusConfig = statusConfig,
                 isMotif = inspectedNode.id in motifIds,
+                isMother = inspectedNode.id in motherIds,
                 onDismiss = { onInspectStar(null) },
-                readOnlyHint = "专注准备中仅只读预览，返回星图后可编辑",
+                readOnlyHint = "只读预览",
                 motionEnabled = systemMode.motionEnabled,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -465,7 +430,7 @@ private fun PreflightSection(
     title: String,
     status: String,
     statusDanger: Boolean,
-    description: String,
+    description: String?,
     actionLabel: String,
     onAction: () -> Unit,
 ) {
@@ -474,13 +439,16 @@ private fun PreflightSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp)
+            .padding(bottom = 10.dp)
             .clip(shape)
             .background(colors.surfaceSheet)
             .border(stardustHairline(), colors.hairlineStrong, shape)
             .padding(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(bottom = if (description.isNullOrBlank()) 10.dp else 0.dp),
+        ) {
             Text(
                 text = title,
                 style = StardustType.bodyCompact,
@@ -493,30 +461,45 @@ private fun PreflightSection(
                 color = if (statusDanger) colors.dangerText else colors.textSecondary,
             )
         }
-        Text(
-            text = description,
-            style = StardustType.bodyCompact,
-            color = colors.textSecondary,
-            modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
-        )
+        if (!description.isNullOrBlank()) {
+            Text(
+                text = description,
+                style = StardustType.bodyCompact,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+            )
+        }
         FocusSecondaryAction(text = actionLabel, onClick = onAction)
     }
 }
 
-/** Quiet secondary action: soft fill only, no frame, still a full 48dp target. */
+/** 次级操作：按压只抬到中性按压底（不再反色到 accent.primary），48dp 最小热区。 */
 @Composable
 private fun FocusSecondaryAction(
     text: String,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surfaceElevated)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clip(shape)
+            .background(if (pressed) colors.pressFill else colors.surfaceElevated, shape)
+            .border(
+                width = stardustHairline(),
+                color = if (pressed) colors.pressOutline else colors.controlOutline,
+                shape = shape,
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -544,10 +527,12 @@ internal fun FocusActiveScreen(
     stars: List<StarEntity> = emptyList(),
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
+    motherIds: Set<String> = emptySet(),
     whisperIds: Set<String> = emptySet(),
     inspectedStarId: String? = null,
     onInspectStar: (String?) -> Unit = {},
     onBlankTap: (() -> Unit)? = null,
+    onOpenInspiration: (() -> Unit)? = null,
     onToggleMotif: ((String) -> Boolean)? = null,
     onOpenStarDetail: ((String) -> Unit)? = null,
 ) {
@@ -770,11 +755,15 @@ internal fun FocusActiveScreen(
                 motifIds = motifIds,
                 peerMotifIds = divergence.peerMotifIds,
                 whisperIds = whisperIds,
+                motherIds = motherIds,
                 idleStarAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
                 idleEdgeAlpha = FOCUS_ACTIVE_IDLE_ALPHA,
                 unselectedStarAlpha = FOCUS_UNSELECTED_STAR_ALPHA,
                 unselectedEdgeAlpha = FOCUS_UNSELECTED_EDGE_ALPHA,
                 peerMotifAlpha = FOCUS_PEER_MOTIF_ALPHA,
+                statusIcons = statusConfig.icons,
+                statusIconOverrides = statusConfig.starIconOverrides(),
+                showStatusArcs = true,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -900,6 +889,7 @@ internal fun FocusActiveScreen(
                     .fillMaxWidth()
                     .height(56.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = FocusStatusIndicator.text(
@@ -912,17 +902,31 @@ internal fun FocusActiveScreen(
                     softWrap = false,
                     modifier = Modifier
                         .weight(1f)
-                        // Dec labels share the left ruler column at every
-                        // camera offset; keep the status clear of that column
-                        // rather than relying on -90° landing above the footer.
+                        // Clear the -90° declination ruler column on 360dp devices.
                         .padding(start = FocusStatusRulerInset)
                         .height(48.dp)
-                        .wrapContentHeight(Alignment.CenterVertically),
+                        .wrapContentHeight(Alignment.CenterVertically)
+                        .clearAndSetSemantics {
+                            val status = FocusStatusIndicator.text(
+                                lockTaskActive = lockTaskActive,
+                                dndTakenOver = active.dndTakenOver,
+                            )
+                            if (status.isNotEmpty()) contentDescription = "只读状态：$status"
+                        },
                 )
+                if (onOpenInspiration != null) {
+                    ActionButton(
+                        text = "灵感",
+                        modifier = Modifier.height(48.dp),
+                        pressInvert = true,
+                        motionEnabled = systemMode.motionEnabled,
+                        onClick = onOpenInspiration,
+                    )
+                }
                 ActionButton(
                     text = nightVisionLabel,
                     modifier = Modifier
-                        .width(104.dp)
+                        .width(96.dp)
                         .height(48.dp),
                     interactionSource = nightVisionButtonInteraction,
                     pressInvert = true,
@@ -937,8 +941,9 @@ internal fun FocusActiveScreen(
                 content = inspectedStar?.content,
                 statusConfig = statusConfig,
                 isMotif = inspectedNode.id in motifIds,
+                isMother = inspectedNode.id in motherIds,
                 onDismiss = { onInspectStar(null) },
-                readOnlyHint = "专注中仅只读预览，结束后可在主星图编辑",
+                readOnlyHint = "只读预览",
                 motionEnabled = systemMode.motionEnabled,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -959,9 +964,13 @@ private const val FOCUS_ACTIVE_IDLE_ALPHA = 0.28f
 private const val FOCUS_UNSELECTED_STAR_ALPHA = 0.18f
 private const val FOCUS_UNSELECTED_EDGE_ALPHA = 0.16f
 private const val FOCUS_PEER_MOTIF_ALPHA = 0.76f
+internal const val FOCUS_PREFLIGHT_SCRIM_ALPHA = 0.90f
+internal const val FOCUS_PREFLIGHT_PRIMARY_HEIGHT_DP = 52
+internal const val FOCUS_PREFLIGHT_PRIMARY_CORNER_DP = 6
+internal const val FOCUS_PREFLIGHT_PRIMARY_FONT_SP = 15f
 
-/** Keeps the footer status to the right of the declination label column. */
-private val FocusStatusRulerInset = 32.dp
+/** Keeps the footer LOCKED/DND status well clear of the -90° declination ruler column. */
+private val FocusStatusRulerInset = 44.dp
 
 @Composable
 internal fun FocusMeteorScreen(
@@ -1204,6 +1213,9 @@ private fun FocusToggleRow(
     selectedBadge: Boolean = false,
 ) {
     val colors = StardustTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val active = selected || pressed
     val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
@@ -1211,13 +1223,28 @@ private fun FocusToggleRow(
             .padding(vertical = 4.dp)
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(if (selected) colors.surfaceElevated else Color.Transparent)
+            .background(
+                when {
+                    selected -> colors.selectionFill
+                    pressed -> colors.pressFill
+                    else -> Color.Transparent
+                },
+            )
             .border(
                 width = stardustHairline(),
-                color = if (selected) colors.hairlineStrong else colors.hairline,
+                color = when {
+                    selected -> colors.selectionOutline
+                    pressed -> colors.pressOutline
+                    else -> if (colors.isNightVision) colors.controlOutline else colors.hairline
+                },
                 shape = shape,
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1244,7 +1271,7 @@ private fun FocusToggleRow(
             Text(
                 text = if (selected) "已选" else "选择",
                 style = StardustType.numericMeta,
-                color = if (selected) colors.textPrimary else colors.textMuted,
+                color = if (active) colors.textPrimary else colors.textMuted,
             )
         }
     }
@@ -1276,34 +1303,89 @@ private fun NightVisionBadge(
     )
 }
 
-/** Filled primary action for Focus flows; destructive actions stay outlined. */
+/**
+ * 专注流程主操作按钮。
+ * [isTerminalPrimary] 为 true 时启用第三级形式 C（低饱和钢蓝实底 / 夜视暗红实底，
+ * 非夜视按压向画布压暗 12%，夜视保留提亮；禁用为透明底 + 不透明弱描边 + 可读 muted/暗红字）
+ * —— 仅用于「开始专注」。
+ * 非终局动作（「启动专注」「返回星图」）回落中性抬底描边样式，避免抢过主按钮。
+ */
 @Composable
 internal fun FocusPrimaryButton(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isTerminalPrimary: Boolean = false,
+    motionEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
-    val shape = RoundedCornerShape(8.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressTarget = if (enabled && pressed) 1f else 0f
+    val pressProgress by animateFloatAsState(
+        targetValue = pressTarget,
+        animationSpec = formCPressAnimationSpec(motionEnabled, pressTarget > 0f),
+        label = "focusPrimaryPress",
+    )
+    val shape = RoundedCornerShape(if (isTerminalPrimary) FOCUS_PREFLIGHT_PRIMARY_CORNER_DP.dp else 8.dp)
+    val fill = when {
+        isTerminalPrimary && !enabled -> colors.primaryCDisabledFill
+        isTerminalPrimary -> blendSrgb(colors.primaryCEnabledFill, colors.primaryCPressedFill, pressProgress)
+        !enabled -> Color.Transparent
+        else -> blendSrgb(colors.surfaceElevated, colors.pressFill, pressProgress)
+    }
+    val outline = when {
+        isTerminalPrimary && !enabled -> colors.primaryCDisabledBorder
+        isTerminalPrimary -> blendSrgb(colors.primaryCEnabledBorder, colors.primaryCPressedBorder, pressProgress)
+        !enabled -> if (colors.isNightVision) colors.controlOutline else colors.hairline
+        else -> blendSrgb(colors.controlOutline, colors.pressOutline, pressProgress)
+    }
+    val labelColor = when {
+        isTerminalPrimary && !enabled -> colors.primaryCDisabledInk
+        isTerminalPrimary -> blendSrgb(colors.primaryCEnabledInk, colors.primaryCPressedInk, pressProgress)
+        !enabled -> colors.controlDisabledInk
+        else -> colors.textPrimary
+    }
     Box(
         modifier = modifier
-            .heightIn(min = 52.dp)
+            .then(
+                if (isTerminalPrimary) {
+                    Modifier.height(FOCUS_PREFLIGHT_PRIMARY_HEIGHT_DP.dp)
+                } else {
+                    Modifier.heightIn(min = 52.dp)
+                },
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            // 终局主按钮整块 52dp 为实底热区；非终局动作保持前序 52dp 最小高度与 8dp 圆角。
             .clip(shape)
-            .background(if (enabled) colors.accentPrimary else colors.surfaceElevated)
+            .background(fill, shape)
             .border(
-                width = stardustHairline(),
-                color = if (enabled) colors.accentPrimary else colors.hairline,
+                width = if (isTerminalPrimary) 1.dp else stardustHairline(),
+                color = outline,
                 shape = shape,
             )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            style = StardustType.bodyCompact,
-            color = if (enabled) colors.onAccent else colors.textMuted,
+            style = if (isTerminalPrimary) {
+                StardustType.body.copy(
+                    fontSize = FOCUS_PREFLIGHT_PRIMARY_FONT_SP.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            } else {
+                StardustType.bodyCompact
+            },
+            color = labelColor,
         )
     }
 }

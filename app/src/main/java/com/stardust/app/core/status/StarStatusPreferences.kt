@@ -32,20 +32,17 @@ class StarStatusPreferences(private val store: StarStatusStore) {
     fun update(
         status: StarStatus,
         rawName: String,
-        rawColor: String,
         icon: StarStatusIcon = _config.value.icon(status),
     ): Boolean {
         val current = _config.value
         val renamed = current.withName(status, rawName) ?: return false
-        val recolored = renamed.withColor(status, rawColor) ?: return false
-        val candidate = recolored.withIcon(status, icon)
+        val candidate = renamed.withIcon(status, icon)
         return persist(candidate)
     }
 
     @Synchronized
     fun addCustomStatus(
         rawName: String,
-        rawColor: String,
         icon: StarStatusIcon = StarStatusIcon.DOT,
         baseStatus: StarStatus = StarStatus.RAW,
         id: String = nextCustomId(_config.value),
@@ -53,7 +50,6 @@ class StarStatusPreferences(private val store: StarStatusStore) {
         val candidate = _config.value.withAddedCustomStatus(
             id = id,
             rawName = rawName,
-            rawColor = rawColor,
             icon = icon,
             baseStatus = baseStatus,
         ) ?: return false
@@ -64,14 +60,12 @@ class StarStatusPreferences(private val store: StarStatusStore) {
     fun updateCustomStatus(
         id: String,
         rawName: String,
-        rawColor: String,
         icon: StarStatusIcon,
         baseStatus: StarStatus,
     ): Boolean {
         val candidate = _config.value.withUpdatedCustomStatus(
             id = id,
             rawName = rawName,
-            rawColor = rawColor,
             icon = icon,
             baseStatus = baseStatus,
         ) ?: return false

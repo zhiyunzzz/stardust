@@ -2,9 +2,11 @@ package com.stardust.app.ui.starmap
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import com.stardust.app.core.category.CategoryRules
 import com.stardust.app.core.theme.ThemeTestSupport
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.ui.theme.StardustPalette
+import com.stardust.app.ui.theme.displaySwatchColor
 import com.stardust.app.ui.theme.nightVisionStarColor
 import com.stardust.app.ui.theme.paletteFromThemeSpec
 import org.junit.Assert.assertEquals
@@ -117,6 +119,23 @@ class CategoryColorThemeCompatibilityTest {
             assertEquals("${preset.id} day blend", 0f, day.starNightBlend, 0f)
             assertTrue("${preset.id} night mode", night.isNightVision)
             assertEquals("${preset.id} night blend", 1f, night.starNightBlend, 0f)
+        }
+    }
+
+    @Test
+    fun swatchPreviews_mapEveryMineralToNightBand_onlyInNightVision() {
+        val rawColors = CategoryRules.PRESET_COLORS.map { parseCategoryColorHex(it)!! }
+        for (id in listOf("obsidian", "silverGelatin", "amberObservatory")) {
+            val day = paletteFromThemeSpec(defaults.preset(id)!!.spec, nightVision = false)
+            for (raw in rawColors) {
+                assertColorEquals("$id preview $raw", raw, day.displaySwatchColor(raw))
+            }
+        }
+        val night = paletteFromThemeSpec(defaults.preset("nightVision")!!.spec, nightVision = true)
+        for ((index, raw) in rawColors.withIndex()) {
+            val shown = night.displaySwatchColor(raw)
+            assertColorEquals("night preview ${CategoryRules.PRESET_COLORS[index]}", nightVisionStarColor(raw), shown)
+            assertTrue("night preview must stay in the red band", shown.red > shown.green && shown.red > shown.blue)
         }
     }
 

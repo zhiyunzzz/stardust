@@ -4,13 +4,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,7 +30,6 @@ import com.stardust.app.core.theme.ThemeWriteResult
 import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.InlineNote
 import com.stardust.app.ui.theme.StardustTheme
-import com.stardust.app.ui.theme.StardustType
 import com.stardust.app.ui.theme.stardustHairline
 import kotlinx.coroutines.launch
 
@@ -106,31 +107,41 @@ internal fun ThemeSettingsBlock() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp, bottom = 6.dp)
-            .background(colors.surfaceSheet, RoundedCornerShape(6.dp))
-            .border(stardustHairline(), colors.hairlineStrong, RoundedCornerShape(6.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .background(colors.surfaceSheet, RoundedCornerShape(12.dp))
+            .border(stardustHairline(), colors.hairline, RoundedCornerShape(12.dp))
+            .padding(vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = "${state.spec.name} · v${state.version}",
-            style = StardustType.numericMeta,
-            color = colors.textPrimary,
-        )
-        for (preset in defaults.presets.sortedBy { it.order }) {
-            val selected = state.spec.root == preset.spec.root
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                ActionButton(
-                    text = if (selected) "${preset.label} · 当前" else preset.label,
-                    enabled = !selected,
+        val presets = defaults.presets.sortedBy { it.order }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp),
+        ) {
+            presets.forEachIndexed { index, preset ->
+                val selected = state.spec.root == preset.spec.root
+                SelectableOptionRow(
+                    title = preset.label,
+                    selected = selected,
                     onClick = {
-                        scope.launch { report(repository.applyPreset(preset.id, repository.current().version)) }
+                        if (!selected) {
+                            scope.launch {
+                                report(repository.applyPreset(preset.id, repository.current().version))
+                            }
+                        }
                     },
+                    meta = if (selected) "当前" else "可选",
                 )
-                Text(preset.summary, style = StardustType.numericMeta, color = colors.textMuted)
+                if (index < presets.lastIndex) {
+                    HorizontalDivider(thickness = stardustHairline(), color = colors.hairline)
+                }
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ActionButton(
@@ -149,6 +160,8 @@ internal fun ThemeSettingsBlock() {
                 onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
             )
         }
-        if (message != null) InlineNote(message!!)
+        if (message != null) {
+            InlineNote(message!!, modifier = Modifier.padding(horizontal = 14.dp))
+        }
     }
 }

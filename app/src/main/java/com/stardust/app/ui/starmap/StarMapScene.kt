@@ -5,7 +5,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.core.status.StarStatusIcon
 import com.stardust.app.core.theme.StarGlyphShape
 import com.stardust.app.core.theme.StarLinePattern
@@ -32,6 +31,10 @@ const val LINK_SECONDARY_ALPHA_FACTOR: Float = 0.66f
 
 /** Gap in dp kept between a link's trimmed end and its glyph extent. */
 const val LINK_ENDPOINT_GAP_DP: Float = 3f
+
+/** Whisper stars are demoted with these flat multipliers (alpha / stroke width). */
+const val WHISPER_ALPHA_FACTOR: Float = 0.55f
+const val WHISPER_STROKE_FACTOR: Float = 0.72f
 
 /** Shared by glyph drawing and endpoint trimming so the crosshair bounds agree. */
 const val STAR_CROSSHAIR_ARM_FACTOR: Float = 1.35f
@@ -196,10 +199,10 @@ private fun dimFraction(brightness: Float, floor: Float): Float {
 /** Quiet-demotion factors for whisper stars; pure so tests can pin the visual contract. */
 object StarWhisperVisual {
     /** Whole-glyph alpha multiplier (body, dot, and both marker arcs). */
-    const val ALPHA_FACTOR = 0.55f
+    const val ALPHA_FACTOR = WHISPER_ALPHA_FACTOR
 
     /** Stroke-width multiplier for outlines and marker arcs; dots and links are untouched. */
-    const val STROKE_FACTOR = 0.72f
+    const val STROKE_FACTOR = WHISPER_STROKE_FACTOR
 
     fun alpha(baseAlpha: Float, isWhisper: Boolean): Float {
         val clamped = baseAlpha.coerceIn(0f, 1f)
@@ -235,6 +238,8 @@ data class StarGlyph(
     val motifColor: Color? = null,
     /** Optional icon override from status preferences (`DOT` / `RING` / `CORE_RING`). */
     val iconOverride: StarStatusIcon? = null,
+    /** Colour-independent opt-in for the upper maturity arc on this star. */
+    val showStatusArc: Boolean = false,
     /** Whisper stars are demoted in alpha/stroke while keeping their resolved colour. */
     val isWhisper: Boolean = false,
 )
@@ -302,10 +307,6 @@ fun parseCategoryColorHex(hex: String): Color? {
     )
 }
 
-/** Resolves the user's status colour swatch for chips, markers and the main map. */
-fun StarStatusConfig.statusColor(status: StarStatus): Color =
-    parseCategoryColorHex(colorHex(status)) ?: StarSpectrum.Uncategorized
-
 /**
  * Category id → star colour. A valid Room `colorHex` is the first choice so
  * the picker swatch and the star always agree. Missing or malformed values
@@ -369,18 +370,22 @@ fun buildStarMapScene(
     statusColors: Map<StarStatus, Color> = emptyMap(),
     motifIds: Set<String> = emptySet(),
     statusIcons: Map<StarStatus, StarStatusIcon> = emptyMap(),
+    statusIconOverrides: Map<String, StarStatusIcon> = emptyMap(),
     customStarVisuals: Map<String, Pair<Color, StarStatusIcon>> = emptyMap(),
     whisperIds: Set<String> = emptySet(),
+    motherIds: Set<String> = emptySet(),
+    showStatusArcs: Boolean = false,
 ): StarMapScene {
     val density = densityPx.coerceAtLeast(0.1f)
     val colorMap = categoryColorMap(categories, palette)
-    val motifArcColor = if (motifIds.isEmpty()) null else StarMarkerArcs.motifColorFor(palette)
+    val lowerArcIds = if (motherIds.isEmpty()) motifIds else motifIds + motherIds
+    val motifArcColor = if (lowerArcIds.isEmpty()) null else StarMarkerArcs.motifColorFor(palette)
     val glyphsById = HashMap<String, StarGlyph>(snapshot.nodes.size)
     val stars = snapshot.nodes.map { node ->
         val color = starColorFor(node.categoryId, colorMap, palette)
         val world = Offset(node.posX * density, node.posY * density)
         val radius = max(node.effectiveRadiusDp * density, 1f)
-        val isMotif = node.id in motifIds
+        val isMotif = node.id in lowerArcIds
         val customVisual = customStarVisuals[node.id]
         val glyph = StarGlyph(
             node = node,
@@ -392,7 +397,10 @@ fun buildStarMapScene(
             statusColor = customVisual?.first ?: statusColors[node.status],
             isMotif = isMotif,
             motifColor = if (isMotif) motifArcColor else null,
-            iconOverride = customVisual?.second ?: statusIcons[node.status],
+            // Shape key only: a per-star custom-status binding wins over the
+            // built-in status picker; colour below always stays category-owned.
+            iconOverride = customVisual?.second ?: statusIconOverrides[node.id] ?: statusIcons[node.status],
+            showStatusArc = showStatusArcs,
             isWhisper = node.id in whisperIds,
         )
         glyphsById[node.id] = glyph

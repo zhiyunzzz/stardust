@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -64,9 +64,32 @@ import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.data.repository.StarDeleteMode
 import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.ui.components.StardustIconButton
+import com.stardust.app.ui.components.StatusGlyph
+import com.stardust.app.core.status.StarStatusIcon
 import com.stardust.app.ui.icons.StardustIcons
+import com.stardust.app.ui.theme.StarSpectrum
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.StardustPrimaryCSpec
+import com.stardust.app.ui.theme.blendSrgb
+import com.stardust.app.ui.theme.controlDisabledInk
+import com.stardust.app.ui.theme.controlOutline
+import com.stardust.app.ui.theme.displaySwatchColor
+import com.stardust.app.ui.theme.formCPressAnimationSpec
+import com.stardust.app.ui.theme.inputFocusBorder
+import com.stardust.app.ui.theme.pressFill
+import com.stardust.app.ui.theme.pressOutline
+import com.stardust.app.ui.theme.primaryCDisabledBorder
+import com.stardust.app.ui.theme.primaryCDisabledFill
+import com.stardust.app.ui.theme.primaryCDisabledInk
+import com.stardust.app.ui.theme.primaryCEnabledBorder
+import com.stardust.app.ui.theme.primaryCEnabledFill
+import com.stardust.app.ui.theme.primaryCEnabledInk
+import com.stardust.app.ui.theme.primaryCPressedBorder
+import com.stardust.app.ui.theme.primaryCPressedFill
+import com.stardust.app.ui.theme.primaryCPressedInk
+import com.stardust.app.ui.theme.selectionFill
+import com.stardust.app.ui.theme.selectionOutline
 import com.stardust.app.ui.theme.stardustHairline
 import com.stardust.app.ui.theme.motion.StardustMotionSpec
 import kotlinx.coroutines.launch
@@ -101,63 +124,71 @@ internal fun ActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     danger: Boolean = false,
+    primary: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
-    pressInvert: Boolean = false,
+    pressInvert: Boolean = true,
     motionEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
     val ink = if (danger) colors.dangerText else colors.textPrimary
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(6.dp)
     val pressSource = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by pressSource.collectIsPressedAsState()
     val invertTarget = if (pressInvert && enabled && pressed) 1f else 0f
     val invert by animateFloatAsState(
         targetValue = invertTarget,
-        animationSpec = if (!motionEnabled) {
-            snap()
-        } else {
-            tween(
-                durationMillis = if (invertTarget > 0f) {
-                    StardustMotionSpec.PressIn
-                } else {
-                    StardustMotionSpec.PressOut
-                },
-                easing = if (invertTarget > 0f) StardustMotionSpec.Detent else StardustMotionSpec.ShutterOpen,
-            )
-        },
+        animationSpec = formCPressAnimationSpec(motionEnabled, invertTarget > 0f),
         label = "actionButtonPress",
     )
     val restingFill = Color.Transparent
-    val restingBorder = if (danger) colors.dangerMuted else colors.hairlineStrong
-    val fill = lerp(restingFill, colors.accentPrimary, invert)
-    val border = lerp(restingBorder, colors.accentPrimary, invert)
+    val restingBorder = if (danger) colors.dangerMuted else colors.controlOutline
+    // 非主提交控件按压只抬到中性按压底，不再反色到 accent.primary。
+    // 危险按钮维持 agy 规范：无填充 + 1dp dangerMuted 描边 + dangerText 文字。
+    val pressedFill = if (danger) Color.Transparent else colors.pressFill
+    val pressedBorder = if (danger) colors.dangerMuted else colors.pressOutline
+    val fill = when {
+        danger -> Color.Transparent
+        primary && !enabled -> colors.primaryCDisabledFill
+        primary -> blendSrgb(colors.primaryCEnabledFill, colors.primaryCPressedFill, invert)
+        else -> blendSrgb(restingFill, pressedFill, invert)
+    }
+    val border = when {
+        danger -> colors.dangerMuted
+        primary && !enabled -> colors.primaryCDisabledBorder
+        primary -> blendSrgb(colors.primaryCEnabledBorder, colors.primaryCPressedBorder, invert)
+        else -> blendSrgb(restingBorder, pressedBorder, invert)
+    }
+    val borderWidth = 1.dp
     val labelColor = when {
-        !enabled -> colors.textMuted
-        else -> lerp(ink, colors.onAccent, invert)
+        primary && !enabled -> colors.primaryCDisabledInk
+        primary -> blendSrgb(colors.primaryCEnabledInk, colors.primaryCPressedInk, invert)
+        !enabled -> colors.controlDisabledInk
+        danger -> colors.dangerText
+        else -> blendSrgb(ink, colors.textPrimary, invert)
     }
-    val interactionModifier = if (pressInvert || interactionSource != null) {
-        Modifier.clickable(
-            interactionSource = pressSource,
-            indication = null,
-            enabled = enabled,
-            role = Role.Button,
-            onClick = onClick,
-        )
-    } else {
-        Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-    }
+    val interactionModifier = Modifier.clickable(
+        interactionSource = pressSource,
+        indication = null,
+        enabled = enabled,
+        role = Role.Button,
+        onClick = onClick,
+    )
     Box(
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = StardustPrimaryCSpec.TOUCH_TARGET_DP.dp)
+            .then(interactionModifier)
+            // 统一 48dp 热区包住 36dp 视觉框（上下各 6dp 透明按压区），
+            // 与并排芯片同高；形式 C 主按钮仍使用同一视觉高。
+            .padding(vertical = ((StardustPrimaryCSpec.TOUCH_TARGET_DP - StardustPrimaryCSpec.VISUAL_HEIGHT_DP) / 2).dp)
+            .height(StardustPrimaryCSpec.VISUAL_HEIGHT_DP.dp)
             .clip(shape)
             .background(fill, shape)
             .border(
-                width = stardustHairline(),
+                width = borderWidth,
                 color = border,
                 shape = shape,
             )
-            .then(interactionModifier)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -177,37 +208,71 @@ internal fun ChoiceChip(
     selected: Boolean,
     modifier: Modifier = Modifier,
     dot: Color? = null,
+    icon: StarStatusIcon? = null,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val active = selected || pressed
+    val shape = RoundedCornerShape(6.dp)
+    val fill = when {
+        selected -> colors.selectionFill
+        pressed -> colors.pressFill
+        else -> Color.Transparent
+    }
+    val outline = when {
+        selected -> colors.selectionOutline
+        pressed -> colors.pressOutline
+        else -> if (colors.isNightVision) colors.controlOutline else colors.hairline
+    }
+    val labelColor = if (active) colors.textPrimary else colors.textSecondary
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) colors.surfaceElevated else Color.Transparent)
-            .border(
-                width = stardustHairline(),
-                color = if (selected) colors.hairlineStrong else colors.hairline,
-                shape = RoundedCornerShape(8.dp),
-            )
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (dot != null) {
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(dot),
+        // 视觉框收紧到 36dp，外层 48dp 透明热区承担可点击面积（>= 48dp）。
+        Row(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(shape)
+                .background(fill, shape)
+                .border(1.dp, outline, shape)
+                .padding(start = if (icon != null) 10.dp else 12.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                // 状态芯片：24×24 viewport 的纯单色剪影，渲染 14dp、距文 6dp。
+                StatusGlyph(
+                    icon = icon,
+                    color = dot ?: colors.textSecondary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            } else if (dot != null) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dot),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = StardustType.bodyCompact,
+                color = labelColor,
+                maxLines = 1,
+                softWrap = false,
             )
-            Spacer(Modifier.width(6.dp))
         }
-        Text(
-            text = label,
-            style = StardustType.bodyCompact,
-            color = if (selected) colors.textPrimary else colors.textSecondary,
-        )
     }
 }
 
@@ -217,7 +282,7 @@ internal fun SectionLabel(text: String) {
         text = text,
         style = StardustType.constellationLabel,
         color = StardustTheme.colors.textMuted,
-        modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
     )
 }
 
@@ -229,6 +294,30 @@ internal fun InlineNote(text: String, modifier: Modifier = Modifier) {
         color = StardustTheme.colors.textSecondary,
         modifier = modifier,
     )
+}
+
+/**
+ * Removes duplicate leading short-title text from the preview card body so a
+ * single-line star never shows the same sentence twice.
+ */
+internal fun dedupPreviewBody(shortTitle: String, content: String?): String? {
+    val trimmed = content?.trim().orEmpty()
+    if (trimmed.isEmpty()) return "空白星点"
+    val title = shortTitle.trim()
+    if (title.isEmpty()) return trimmed
+    if (trimmed == title) return null
+    val firstLineEnd = trimmed.indexOf('\n')
+    if (firstLineEnd >= 0) {
+        val firstLine = trimmed.substring(0, firstLineEnd).trim()
+        val rest = trimmed.substring(firstLineEnd + 1).trim()
+        if (firstLine == title) return rest.ifEmpty { null }
+    }
+    val cleanTitle = title.removeSuffix("…").removeSuffix("...").trim()
+    if (cleanTitle.isNotEmpty() && trimmed.startsWith(cleanTitle)) {
+        val remainder = trimmed.removePrefix(cleanTitle).trimStart(' ', '\t', '：', ':', '-', '—', '·', '\n')
+        return remainder.ifEmpty { null }
+    }
+    return trimmed
 }
 
 /**
@@ -246,6 +335,7 @@ internal fun StarPreviewCard(
     isMotif: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    isMother: Boolean = false,
     onEdit: (() -> Unit)? = null,
     readOnlyHint: String? = null,
     motionEnabled: Boolean = true,
@@ -254,9 +344,11 @@ internal fun StarPreviewCard(
     val densityPx = LocalDensity.current.density
     val shape = RoundedCornerShape(12.dp)
     val cardInteraction = remember { MutableInteractionSource() }
-    val previewText = remember(content) {
-        content?.trim()?.takeIf { it.isNotEmpty() } ?: "空白星点"
+    val titleText = node.shortTitle.ifEmpty { "未命名" }
+    val previewText = remember(titleText, content) {
+        dedupPreviewBody(titleText, content)
     }
+    val hasLowerArc = isMotif || isMother
     val reveal = remember(node.id, motionEnabled) { Animatable(if (motionEnabled) 0f else 1f) }
     LaunchedEffect(node.id, motionEnabled) {
         if (!motionEnabled) {
@@ -288,13 +380,13 @@ internal fun StarPreviewCard(
                 indication = null,
                 onClick = {},
             )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isMotif) {
+            if (hasLowerArc) {
                 Box(
                     modifier = Modifier
                         .size(7.dp)
@@ -304,7 +396,7 @@ internal fun StarPreviewCard(
                 Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
-                text = node.shortTitle.ifEmpty { "未命名" },
+                text = titleText,
                 style = StardustType.bodyCompact,
                 color = colors.textPrimary,
                 maxLines = 1,
@@ -316,11 +408,17 @@ internal fun StarPreviewCard(
                 text = buildString {
                     append("Lv.")
                     append(node.sizeLevel)
+                    if (node.descendantCount > 0) {
+                        append(" · ")
+                        append(node.descendantCount)
+                        append(" 后代")
+                    }
                     append(" · ")
-                    append(node.descendantCount)
-                    append(" 后代 · ")
                     append(statusConfig.displayNameForStar(node.id, node.status))
-                    if (isMotif) append(" · 母题")
+                    when {
+                        isMother -> append(" · 母星")
+                        isMotif -> append(" · 母题")
+                    }
                 },
                 style = StardustType.numericMeta,
                 color = colors.textMuted,
@@ -328,28 +426,27 @@ internal fun StarPreviewCard(
                 softWrap = false,
             )
         }
-        Text(
-            text = previewText,
-            style = StardustType.bodyCompact,
-            color = colors.textSecondary,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        if (!readOnlyHint.isNullOrBlank()) {
-            InlineNote(
-                text = readOnlyHint,
-                modifier = Modifier.padding(top = 6.dp),
+        if (!previewText.isNullOrBlank()) {
+            Text(
+                text = previewText,
+                style = StardustType.bodyCompact,
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 10.dp),
+                .padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ActionButton(text = "收起", onClick = onDismiss)
+            if (!readOnlyHint.isNullOrBlank()) {
+                InlineNote(text = readOnlyHint)
+            }
             Spacer(modifier = Modifier.weight(1f))
             if (onEdit != null) {
                 ActionButton(text = "编辑", onClick = onEdit)
@@ -382,8 +479,8 @@ internal fun StarDetailDialog(
     onToggleMotif: ((String) -> Boolean)? = null,
     motherIds: Set<String> = emptySet(),
     whisperIds: Set<String> = emptySet(),
-    onSetMother: ((starId: String, mother: Boolean) -> Boolean)? = null,
-    onSetWhisper: ((starId: String, whisper: Boolean) -> Boolean)? = null,
+    onSetRoles: ((starId: String, mother: Boolean, whisper: Boolean) -> Boolean)? = null,
+    onValidateRoles: ((starId: String, mother: Boolean, whisper: Boolean) -> String?)? = null,
     onSelectStar: ((String) -> Unit)? = null,
     onSelectCustomStatus: ((starId: String, customStatusId: String?) -> Boolean)? = null,
     motionEnabled: Boolean = true,
@@ -443,33 +540,40 @@ internal fun StarDetailDialog(
                 .border(stardustHairline(), colors.hairlineStrong, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "星点详情", style = StardustType.pageTitle, color = colors.textPrimary)
+                Text(text = "编辑星点", style = StardustType.pageTitle, color = colors.textPrimary)
                 Spacer(Modifier.weight(1f))
                 ActionButton(text = "关闭", onClick = onDismiss)
             }
             InlineNote(
-                "Lv.${node.sizeLevel} · ${node.descendantCount} 个后代 · 深度 ${node.depth} · ${activeCustomStatus?.name ?: starStatusLabel(node.status, statusConfig)}",
-                modifier = Modifier.padding(top = 4.dp),
+                "Lv.${node.sizeLevel} · ${node.descendantCount} 后代 · D${node.depth} · ${activeCustomStatus?.name ?: starStatusLabel(node.status, statusConfig)}",
+                modifier = Modifier.padding(top = 2.dp),
             )
 
             SectionLabel("正文")
+            val bodyInteraction = remember(star.id) { MutableInteractionSource() }
+            val bodyFocused by bodyInteraction.collectIsFocusedAsState()
             BasicTextField(
                 value = draftContent,
                 onValueChange = { draftContent = it },
+                interactionSource = bodyInteraction,
                 textStyle = StardustType.body.copy(color = colors.textPrimary),
                 cursorBrush = SolidColor(colors.textPrimary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 88.dp)
+                    .heightIn(min = 64.dp, max = 160.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(colors.backgroundTop.copy(alpha = 0.55f))
-                    .border(stardustHairline(), colors.hairlineStrong, RoundedCornerShape(8.dp))
+                    .background(colors.surfaceRecessed)
+                    .border(
+                        width = if (bodyFocused) 1.dp else stardustHairline(),
+                        color = if (bodyFocused) colors.inputFocusBorder else colors.controlOutline,
+                        shape = RoundedCornerShape(8.dp),
+                    )
                     .padding(10.dp),
                 decorationBox = { inner ->
                     if (draftContent.isEmpty()) {
@@ -486,6 +590,8 @@ internal fun StarDetailDialog(
                 ActionButton(
                     text = "保存正文",
                     enabled = draftContent != star.content && draftContent.isNotBlank(),
+                    primary = true,
+                    motionEnabled = motionEnabled,
                     onClick = {
                         scope.launch {
                             starRepository.updateContent(star.id, draftContent, clock.nowMillis())
@@ -528,7 +634,9 @@ internal fun StarDetailDialog(
                     ChoiceChip(
                         label = category.name,
                         selected = star.categoryId == category.id,
-                        dot = parseCategoryColorHex(category.colorHex),
+                        dot = colors.displaySwatchColor(
+                            parseCategoryColorHex(category.colorHex) ?: StarSpectrum.Uncategorized,
+                        ),
                         onClick = {
                             scope.launch {
                                 starRepository.setCategory(star.id, category.id, clock.nowMillis())
@@ -539,6 +647,12 @@ internal fun StarDetailDialog(
             }
 
             SectionLabel("状态")
+            val statusTint = colors.displaySwatchColor(
+                star.categoryId
+                    ?.let { id -> categories.firstOrNull { it.id == id }?.colorHex }
+                    ?.let(::parseCategoryColorHex)
+                    ?: colors.starUncategorized,
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -549,7 +663,8 @@ internal fun StarDetailDialog(
                     ChoiceChip(
                         label = starStatusLabel(status, statusConfig),
                         selected = activeCustomStatus == null && star.status == status,
-                        dot = statusConfig.statusColor(status),
+                        dot = statusTint,
+                        icon = statusConfig.icon(status),
                         onClick = {
                             scope.launch {
                                 starRepository.setStatus(star.id, status, clock.nowMillis())
@@ -563,7 +678,8 @@ internal fun StarDetailDialog(
                     ChoiceChip(
                         label = custom.name,
                         selected = activeCustomStatus?.id == custom.id,
-                        dot = parseCategoryColorHex(custom.colorHex) ?: statusConfig.statusColor(custom.baseStatus),
+                        dot = statusTint,
+                        icon = custom.icon,
                         onClick = {
                             scope.launch {
                                 starRepository.setStatus(star.id, custom.baseStatus, clock.nowMillis())
@@ -594,9 +710,9 @@ internal fun StarDetailDialog(
                             val ok = onToggleMotif(star.id)
                             if (ok) {
                                 motifError = null
-                                message = if (isMotif) "已取消母题标记" else "已设为母题，双页显示下半弧形"
+                                message = if (isMotif) "已取消母题" else "已标母题"
                             } else {
-                                motifError = "母题保存失败，已保持原状"
+                                motifError = "母题保存失败"
                             }
                         },
                     )
@@ -613,19 +729,6 @@ internal fun StarDetailDialog(
                         text = motifError!!,
                         style = StardustType.numericMeta,
                         color = colors.dangerText,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                } else {
-                    InlineNote(
-                        if (isMotif) {
-                            if (peerMotifNodes.isEmpty()) {
-                                "下半弧形已同步至主星图与专注页；选中时高亮发散分支"
-                            } else {
-                                "下半弧形已同步；选中时高亮发散分支并呼应其余 ${peerMotifNodes.size} 颗母题星"
-                            }
-                        } else {
-                            "标记后在主星图与专注页同步显示下半弧形，仅存本机偏好（不改数据库）"
-                        },
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -649,20 +752,25 @@ internal fun StarDetailDialog(
                 }
             }
 
-            if (onSetMother != null && onSetWhisper != null) {
-                SectionLabel("星点角色")
+            if (onSetRoles != null) {
+                SectionLabel("角色 · 母星与碎碎念互斥")
                 val isMother = star.id in motherIds
                 val isWhisper = star.id in whisperIds
                 StarRoleRow(
                     motherSelected = isMother,
                     whisperSelected = isWhisper,
-                    onMotherChange = {
-                        val ok = onSetMother(star.id, !isMother)
-                        roleError = if (ok) null else "角色保存失败，已保持原状"
+                    onMotherChange = {},
+                    onWhisperChange = {},
+                    onValidateRoleChange = onValidateRoles?.let { validator ->
+                        { nextMother, nextWhisper -> validator(star.id, nextMother, nextWhisper) }
                     },
-                    onWhisperChange = {
-                        val ok = onSetWhisper(star.id, !isWhisper)
-                        roleError = if (ok) null else "角色保存失败，已保持原状"
+                    onValidationError = { roleError = it },
+                    onRoleToggle = { nextMother, nextWhisper ->
+                        // Both mutually-exclusive flags are committed in one
+                        // atomic write (StarRolePreferences.setRoles); a failed
+                        // write leaves the stored state untouched.
+                        val saved = onSetRoles(star.id, nextMother, nextWhisper)
+                        roleError = if (saved) null else "角色保存失败，已保持原状"
                     },
                 )
                 if (roleError != null) {
@@ -672,17 +780,14 @@ internal fun StarDetailDialog(
                         color = colors.dangerText,
                         modifier = Modifier.padding(top = 4.dp),
                     )
-                } else {
-                    InlineNote(
-                        "母星与碎碎念可同时标记；仅存本机偏好（不改数据库）",
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
             }
 
             SectionLabel("星座与大纲")
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -706,7 +811,9 @@ internal fun StarDetailDialog(
 
             SectionLabel("父星")
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -803,7 +910,6 @@ private fun StarParentPickerDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text("更改父星", style = StardustType.pageTitle, color = colors.textPrimary)
-                InlineNote("不能选择自己或自己的后代；可升格为根星。", modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(8.dp))
                 ActionButton(
                     text = "升格为根星（无父星）",
@@ -852,6 +958,7 @@ internal fun StarNamingDialog(
     star: StarEntity,
     onDismiss: () -> Unit,
     onSave: (String?) -> Unit,
+    motionEnabled: Boolean = true,
 ) {
     val colors = StardustTheme.colors
     var draft by remember(star.id) { mutableStateOf(star.constellationName.orEmpty()) }
@@ -859,19 +966,25 @@ internal fun StarNamingDialog(
         SheetCard {
             Column {
                 Text("命名星座", style = StardustType.pageTitle, color = colors.textPrimary)
-                InlineNote("留空并保存可清除星座名。", modifier = Modifier.padding(top = 4.dp))
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                val nameInteraction = remember(star.id) { MutableInteractionSource() }
+                val nameFocused by nameInteraction.collectIsFocusedAsState()
                 BasicTextField(
                     value = draft,
                     onValueChange = { draft = it },
+                    interactionSource = nameInteraction,
                     textStyle = StardustType.body.copy(color = colors.textPrimary),
                     cursorBrush = SolidColor(colors.textPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.backgroundTop.copy(alpha = 0.55f))
-                        .border(stardustHairline(), colors.hairlineStrong, RoundedCornerShape(8.dp))
+                        .background(colors.surfaceRecessed)
+                        .border(
+                            width = if (nameFocused) 1.dp else stardustHairline(),
+                            color = if (nameFocused) colors.inputFocusBorder else colors.controlOutline,
+                            shape = RoundedCornerShape(8.dp),
+                        )
                         .padding(10.dp),
                 )
                 Row(
@@ -880,8 +993,14 @@ internal fun StarNamingDialog(
                         .padding(top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    ActionButton(text = "取消", onClick = onDismiss)
-                    ActionButton(text = "保存", onClick = { onSave(draft.trim().ifEmpty { null }) })
+                    ActionButton(text = "取消", motionEnabled = motionEnabled, onClick = onDismiss)
+                    ActionButton(
+                        text = "保存",
+                        primary = true,
+                        enabled = draft.trim() != star.constellationName.orEmpty().trim(),
+                        motionEnabled = motionEnabled,
+                        onClick = { onSave(draft.trim().ifEmpty { null }) },
+                    )
                 }
             }
         }
@@ -920,22 +1039,22 @@ internal fun StarDeleteDialog(
                     }
                 } else {
                     InlineNote(
-                        "它还有 $directChildCount 颗直接子星（共 $totalDescendants 颗后代）。请选择处理方式；删除后 4 秒内可撤销。",
-                        modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                        "含 $directChildCount 直接子星（共 $totalDescendants 后代），4s 内可撤销。",
+                        modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
                     )
                     ActionButton(
                         text = "上挂子星并删除",
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { onChoose(StarDeleteMode.REPARENT_CHILDREN) },
                     )
-                    InlineNote("直接子星改挂到它的父星，其余星保留。", modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                    Spacer(Modifier.height(8.dp))
                     ActionButton(
-                        text = "删除整棵子树",
+                        text = "删除整棵子树（含 $totalDescendants 后代）",
                         modifier = Modifier.fillMaxWidth(),
                         danger = true,
                         onClick = { onChoose(StarDeleteMode.CASCADE_SUBTREE) },
                     )
-                    InlineNote("连同 $totalDescendants 颗后代一起删除。", modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                    Spacer(Modifier.height(8.dp))
                     ActionButton(text = "取消", modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
                 }
             }
@@ -1029,6 +1148,8 @@ internal fun StarUndoBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = StardustTheme.colors
+    val undoInteraction = remember { MutableInteractionSource() }
+    val undoPressed by undoInteraction.collectIsPressedAsState()
     Row(
         modifier = modifier
             .heightIn(min = 48.dp)
@@ -1044,11 +1165,21 @@ internal fun StarUndoBar(
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(role = Role.Button, onClick = onUndo)
+                .background(if (undoPressed) colors.pressFill else Color.Transparent)
+                .clickable(
+                    interactionSource = undoInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onUndo,
+                )
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = "撤销", style = StardustType.bodyCompact, color = colors.textPrimary)
+            Text(
+                text = "撤销",
+                style = StardustType.bodyCompact,
+                color = colors.textPrimary,
+            )
         }
     }
 }

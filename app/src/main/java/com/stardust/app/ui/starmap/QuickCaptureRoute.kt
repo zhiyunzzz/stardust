@@ -27,6 +27,9 @@ fun QuickCaptureRoute(
     val stars by container.starRepository.observeAll()
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val statusConfig by container.statusPreferences.config.collectAsStateWithLifecycle()
+    val settings by container.settingsPreferences.settings.collectAsStateWithLifecycle()
+    val themeState by container.themeRepository.state.collectAsStateWithLifecycle()
+    val systemMode = rememberStarfieldSystemMode()
     val nowMillis = remember { container.clock.nowMillis() }
     val snapshot = remember(stars, nowMillis) {
         StarRenderSnapshot.build(
@@ -35,7 +38,7 @@ fun QuickCaptureRoute(
             applyDimming = false,
         )
     }
-    StardustTheme {
+    StardustTheme(spec = themeState.spec) {
         QuickCaptureSheet(
             categories = categories,
             snapshot = snapshot,
@@ -51,6 +54,8 @@ fun QuickCaptureRoute(
             modifier = modifier,
             statusConfig = statusConfig,
             rolePreferences = container.rolePreferences,
+            defaultCategoryId = settings.quickCaptureDefaultCategoryId,
+            motionEnabled = systemMode.motionEnabled,
         )
     }
 }

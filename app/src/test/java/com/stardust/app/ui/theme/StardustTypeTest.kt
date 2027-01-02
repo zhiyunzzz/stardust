@@ -35,7 +35,7 @@ class StardustTypeTest {
     }
 
     @Test
-    fun editorialRoles_doNotForceTnum() {
+    fun allEditorialRoles_enableTabularNumeralsForV104() {
         val roles = mapOf(
             "pageTitle" to type.pageTitle,
             "brandWordmark" to type.brandWordmark,
@@ -47,7 +47,7 @@ class StardustTypeTest {
             "focusExitHint" to type.focusExitHint,
         )
         for ((name, style) in roles) {
-            assertTrue("$name should not force tnum", style.fontFeatureSettings.isNullOrEmpty())
+            assertTrue("$name must enable tnum", style.fontFeatureSettings?.contains("tnum") == true)
         }
     }
 

@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,9 @@ import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.theme.StarSpectrum
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.controlOutline
+import com.stardust.app.ui.theme.displaySwatchColor
+import com.stardust.app.ui.theme.inputFocusBorder
 import com.stardust.app.ui.theme.stardustHairline
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -294,7 +299,9 @@ private fun CategoryRow(
     onDelete: () -> Unit,
 ) {
     val colors = StardustTheme.colors
-    val dot = parseCategoryColorHex(category.colorHex) ?: StarSpectrum.Uncategorized
+    val dot = colors.displaySwatchColor(
+        parseCategoryColorHex(category.colorHex) ?: StarSpectrum.Uncategorized,
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -387,20 +394,27 @@ internal fun CategoryEditorDialog(
                     )
 
                     SectionLabel("名称")
+                    val nameInteraction = remember { MutableInteractionSource() }
+                    val nameFocused by nameInteraction.collectIsFocusedAsState()
                     BasicTextField(
                         value = name,
                         onValueChange = { value ->
                             name = value.take(CategoryRules.MAX_NAME_LENGTH + 4)
                             error = null
                         },
+                        interactionSource = nameInteraction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colors.backgroundTop.copy(alpha = 0.55f))
+                            .background(colors.surfaceRecessed)
                             .border(
-                                width = stardustHairline(),
-                                color = if (error != null) colors.dangerMuted else colors.hairlineStrong,
+                                width = if (error != null || nameFocused) 1.dp else stardustHairline(),
+                                color = when {
+                                    error != null -> colors.dangerMuted
+                                    nameFocused -> colors.inputFocusBorder
+                                    else -> colors.controlOutline
+                                },
                                 shape = RoundedCornerShape(8.dp),
                             )
                             .padding(10.dp),
@@ -451,7 +465,9 @@ internal fun CategoryEditorDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 for (hex in row) {
-                                    val swatch = parseCategoryColorHex(hex) ?: colors.tickMuted
+                                    val swatch = colors.displaySwatchColor(
+                                        parseCategoryColorHex(hex) ?: StarSpectrum.Uncategorized,
+                                    )
                                     val selected = colorHex == hex && customHex.isBlank()
                                     Box(
                                         modifier = Modifier
@@ -514,6 +530,8 @@ internal fun CategoryEditorDialog(
                         )
                     }
                     if (showCustomHex) {
+                        val hexInteraction = remember { MutableInteractionSource() }
+                        val hexFocused by hexInteraction.collectIsFocusedAsState()
                         BasicTextField(
                             value = customHex,
                             onValueChange = { value ->
@@ -521,13 +539,18 @@ internal fun CategoryEditorDialog(
                                 CategoryRules.normalizeColorHex(customHex)?.let { colorHex = it }
                                 error = null
                             },
+                            interactionSource = hexInteraction,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 6.dp)
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(colors.backgroundTop.copy(alpha = 0.55f))
-                                .border(stardustHairline(), colors.hairline, RoundedCornerShape(8.dp))
+                                .background(colors.surfaceRecessed)
+                                .border(
+                                    width = if (hexFocused) 1.dp else stardustHairline(),
+                                    color = if (hexFocused) colors.inputFocusBorder else colors.controlOutline,
+                                    shape = RoundedCornerShape(8.dp),
+                                )
                                 .padding(10.dp),
                             textStyle = StardustType.numericMeta.copy(color = colors.textPrimary),
                             cursorBrush = SolidColor(colors.textPrimary),

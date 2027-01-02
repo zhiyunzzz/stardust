@@ -42,15 +42,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stardust.app.StardustApp
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.roles.StarRolePreferences
+import com.stardust.app.core.settings.AirplanePolicy
+import com.stardust.app.core.settings.StardustSettings
 import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.core.time.AppClock
 import com.stardust.app.data.local.entity.CategoryEntity
@@ -59,6 +62,7 @@ import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.StarRepository
 import com.stardust.app.focus.FocusAntiBurnIn
 import com.stardust.app.focus.FocusClockFormat
+import com.stardust.app.focus.FocusLockEcho
 import com.stardust.app.focus.FocusPhase
 import com.stardust.app.focus.FocusSessionController
 import com.stardust.app.focus.FocusShift
@@ -73,6 +77,7 @@ import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.QuickCaptureSheet
 import com.stardust.app.ui.starmap.StarRenderSnapshot
 import com.stardust.app.ui.starmap.StarfieldSystemMode
+import com.stardust.app.ui.settings.rememberStardustHapticFeedback
 import com.stardust.app.ui.theme.LocalStardustPalette
 import com.stardust.app.ui.theme.StardustPalette
 import com.stardust.app.ui.theme.StardustTheme
@@ -81,6 +86,7 @@ import com.stardust.app.ui.theme.motion.StardustHaptics
 import com.stardust.app.ui.theme.motion.StardustMotionSpec
 import com.stardust.app.ui.theme.stardustHairline
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -103,6 +109,7 @@ internal fun FocusHost(
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     motifIds: Set<String> = emptySet(),
     rolePreferences: StarRolePreferences? = null,
+    motherIds: Set<String> = emptySet(),
     whisperIds: Set<String> = emptySet(),
     onToggleMotif: ((String) -> Boolean)? = null,
 ) {
@@ -112,6 +119,12 @@ internal fun FocusHost(
     val motionEnabled = systemMode.motionEnabled
 
     val context = LocalContext.current
+    val settingsPreferences = remember(context) {
+        (context.applicationContext as? StardustApp)?.container?.settingsPreferences
+    }
+    val fallbackSettings = remember { MutableStateFlow(StardustSettings()) }
+    val settings by (settingsPreferences?.settings ?: fallbackSettings).collectAsStateWithLifecycle()
+    val airplanePolicy = settings.airplanePolicy
     val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
     var nowElapsed by remember { mutableLongStateOf(controller.nowElapsedMillis()) }
@@ -125,6 +138,7 @@ internal fun FocusHost(
     // and the QuickCaptureActivity global draft are never touched.
     val quickCaptureDraftStore = remember(active?.sessionId) { QuickCaptureDraftStore() }
     var quickCaptureOpen by remember(active?.sessionId) { mutableStateOf(false) }
+    var inspirationDrawerOpen by remember(active?.sessionId) { mutableStateOf(false) }
     val canQuickCapture = starRepository != null && categoryRepository != null && clock != null
     // Drop inspection if the star disappears while a snapshot refreshes.
     LaunchedEffect(snapshot, inspectedStarId) {
@@ -141,11 +155,16 @@ internal fun FocusHost(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         controller.onAppForegrounded()
         controller.refreshPreflight()
-        lockTaskActive = activity?.isInLockTaskMode() == true
+        lockTaskActive = FocusLockEcho.echo(
+            controller.state.value.phase,
+            activity?.isInLockTaskMode() == true,
+        )
     }
 
     BackHandler(enabled = phase != FocusPhase.IDLE) {
         when {
+            inspirationDrawerOpen -> inspirationDrawerOpen = false
+            quickCaptureOpen -> quickCaptureOpen = false
             inspectedStarId != null -> inspectedStarId = null
             phase == FocusPhase.SETUP -> controller.dismissSetup()
             phase == FocusPhase.PREFLIGHT -> controller.backToSetup()
@@ -172,15 +191,28 @@ internal fun FocusHost(
         when (phase) {
             FocusPhase.ACTIVE -> {
                 activity?.startFocusLockTaskIfNeeded()
-                lockTaskActive = activity?.isInLockTaskMode() == true
+                lockTaskActive = FocusLockEcho.echo(
+                    FocusPhase.ACTIVE,
+                    activity?.isInLockTaskMode() == true,
+                )
             }
-            FocusPhase.ENDING, FocusPhase.SUMMARY -> {
+            FocusPhase.ESCAPE_CONFIRM -> {
+                lockTaskActive = FocusLockEcho.echo(
+                    phase,
+                    activity?.isInLockTaskMode() == true,
+                )
+            }
+            FocusPhase.METEOR, FocusPhase.ENDING, FocusPhase.SUMMARY -> {
+                // The session is over from METEOR on; release the pin right
+                // away so the system lock-task state never outlives the timer.
                 activity?.setFocusScreenDimmed(false)
                 activity?.setFocusKeepScreenOn(false)
                 activity?.stopFocusLockTaskIfNeeded()
                 lockTaskActive = false
             }
-            else -> Unit
+            else -> {
+                lockTaskActive = false
+            }
         }
     }
 
@@ -204,8 +236,11 @@ internal fun FocusHost(
             val now = controller.nowElapsedMillis()
             nowElapsed = now
             controller.tick()
-            lockTaskActive = activity?.isInLockTaskMode() == true
             val current = controller.state.value
+            lockTaskActive = FocusLockEcho.echo(
+                current.phase,
+                activity?.isInLockTaskMode() == true,
+            )
             if (current.active?.sessionId != startedAt) break
             if (current.phase == FocusPhase.ACTIVE) {
                 if (now - lastInteractionElapsed >= FocusAntiBurnIn.DIM_AFTER_MILLIS) {
@@ -323,10 +358,13 @@ internal fun FocusHost(
                     onOpenDndSettings = {
                         context.launchFocusSettings(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                     },
+                    airplanePolicy = airplanePolicy,
                     onStart = {
                         scope.launch {
                             controller.refreshPreflight()
-                            if (controller.state.value.preflight?.airplaneModeOn == true) {
+                            val airplaneOn =
+                                controller.state.value.preflight?.airplaneModeOn == true
+                            if (airplaneOn || airplanePolicy != AirplanePolicy.REQUIRED) {
                                 controller.beginFocus()
                                 nowElapsed = controller.nowElapsedMillis()
                                 lastInteractionElapsed = nowElapsed
@@ -340,6 +378,7 @@ internal fun FocusHost(
                     systemMode = systemMode,
                     statusConfig = statusConfig,
                     motifIds = motifIds,
+                    motherIds = motherIds,
                     whisperIds = whisperIds,
                     inspectedStarId = inspectedStarId,
                     onInspectStar = { inspectedStarId = it },
@@ -376,6 +415,7 @@ internal fun FocusHost(
                             stars = stars,
                             statusConfig = statusConfig,
                             motifIds = motifIds,
+                            motherIds = motherIds,
                             whisperIds = whisperIds,
                             inspectedStarId = inspectedStarId,
                             onInspectStar = { nextId ->
@@ -387,10 +427,17 @@ internal fun FocusHost(
                                 {
                                     lastInteractionElapsed = controller.nowElapsedMillis()
                                     dimmed = false
+                                    inspirationDrawerOpen = false
                                     quickCaptureOpen = true
                                 }
                             } else {
                                 null
+                            },
+                            onOpenInspiration = {
+                                lastInteractionElapsed = controller.nowElapsedMillis()
+                                dimmed = false
+                                quickCaptureOpen = false
+                                inspirationDrawerOpen = true
                             },
                         )
                         if (phase == FocusPhase.ESCAPE_CONFIRM) {
@@ -404,9 +451,22 @@ internal fun FocusHost(
                                 confirming = false,
                             )
                         }
+                        if (phase == FocusPhase.ACTIVE && inspirationDrawerOpen) {
+                            FocusInspirationDrawer(
+                                stars = stars,
+                                categories = categories,
+                                statusConfig = statusConfig,
+                                onDismiss = {
+                                    inspirationDrawerOpen = false
+                                    lastInteractionElapsed = controller.nowElapsedMillis()
+                                    dimmed = false
+                                },
+                            )
+                        }
                         if (
                             phase == FocusPhase.ACTIVE &&
                             quickCaptureOpen &&
+                            !inspirationDrawerOpen &&
                             starRepository != null &&
                             categoryRepository != null &&
                             clock != null
@@ -429,6 +489,8 @@ internal fun FocusHost(
                                 statusConfig = statusConfig,
                                 compact = true,
                                 rolePreferences = rolePreferences,
+                                defaultCategoryId = settings.quickCaptureDefaultCategoryId,
+                                motionEnabled = systemMode.motionEnabled,
                             )
                         }
                     }
@@ -472,7 +534,7 @@ private fun FocusEscapeConfirmOverlay(
     confirming: Boolean,
 ) {
     val colors = StardustTheme.colors
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberStardustHapticFeedback()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(confirming) }
     val scrimInteraction = remember { MutableInteractionSource() }

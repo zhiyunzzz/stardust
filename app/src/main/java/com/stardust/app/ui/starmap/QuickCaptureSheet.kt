@@ -3,11 +3,14 @@ package com.stardust.app.ui.starmap
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
@@ -61,8 +65,25 @@ import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.data.repository.CategoryRepository
 import com.stardust.app.data.repository.StarRepository
+import com.stardust.app.ui.theme.StarSpectrum
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.StardustPrimaryCSpec
+import com.stardust.app.ui.theme.blendSrgb
+import com.stardust.app.ui.theme.controlDisabledInk
+import com.stardust.app.ui.theme.controlOutline
+import com.stardust.app.ui.theme.displaySwatchColor
+import com.stardust.app.ui.theme.formCPressAnimationSpec
+import com.stardust.app.ui.theme.inputFocusBorder
+import com.stardust.app.ui.theme.primaryCDisabledBorder
+import com.stardust.app.ui.theme.primaryCDisabledFill
+import com.stardust.app.ui.theme.primaryCDisabledInk
+import com.stardust.app.ui.theme.primaryCEnabledBorder
+import com.stardust.app.ui.theme.primaryCEnabledFill
+import com.stardust.app.ui.theme.primaryCEnabledInk
+import com.stardust.app.ui.theme.primaryCPressedBorder
+import com.stardust.app.ui.theme.primaryCPressedFill
+import com.stardust.app.ui.theme.primaryCPressedInk
 import com.stardust.app.ui.theme.stardustHairline
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -94,6 +115,9 @@ internal fun QuickCaptureSheet(
     statusConfig: StarStatusConfig = StarStatusConfig.DEFAULT,
     compact: Boolean = false,
     rolePreferences: StarRolePreferences? = null,
+    onValidateRoles: ((mother: Boolean, whisper: Boolean) -> String?)? = null,
+    defaultCategoryId: String? = null,
+    motionEnabled: Boolean = true,
 ) {
     val colors = StardustTheme.colors
     val context = LocalContext.current
@@ -115,6 +139,17 @@ internal fun QuickCaptureSheet(
         draftStore.update { updated }
         error = null
         submitError = null
+    }
+
+    // 独立设置里的「快速记录默认分类」：仅当草稿是全新空白草稿且该分类
+    // 仍然存在时预选；已经动过的草稿（用户可能主动选了「未分类」）不覆盖。
+    LaunchedEffect(categories, defaultCategoryId) {
+        val preferred = defaultCategoryId ?: return@LaunchedEffect
+        if (draft.categoryId == null && draft == QuickCaptureDraft() &&
+            categories.any { it.id == preferred }
+        ) {
+            applyDraft(draft.copy(categoryId = preferred))
+        }
     }
 
     fun submit() {
@@ -213,7 +248,7 @@ internal fun QuickCaptureSheet(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        enabled = !submitting,
+                        enabled = !submitting && draft.content.isNotBlank(),
                         role = Role.Button,
                         onClick = onDismiss,
                     ),
@@ -236,27 +271,56 @@ internal fun QuickCaptureSheet(
                         WindowInsets.navigationBars.union(WindowInsets.ime),
                     ),
             ) {
+                // 三栏对称：左「收起」纯文字无框 / 居中标题 / 右唯一形式 C「落星」。
+                // 主操作常驻顶栏，键盘弹出时也在 IME 之上可达。
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = StardustPrimaryCSpec.TOUCH_TARGET_DP.dp)
+                                .clickable(
+                                    enabled = !submitting,
+                                    role = Role.Button,
+                                    onClick = onDismiss,
+                                )
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = "收起",
+                                style = StardustType.bodyCompact,
+                                color = if (submitting) colors.controlDisabledInk else colors.textPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                     Text(
                         text = "落一颗新星",
                         style = StardustType.pageTitle,
                         color = colors.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
                     )
-                    Spacer(Modifier.weight(1f))
-                    ActionButton(text = "收起", enabled = !submitting, onClick = onDismiss)
-                    Spacer(Modifier.width(8.dp))
-                    // Primary action lives in the header so it stays reachable
-                    // above the IME even when the rest of the sheet scrolls.
-                    PrimaryActionButton(
-                        text = if (submitting) "落星中…" else "落星",
-                        enabled = !submitting,
-                        onClick = { submit() },
-                    )
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        PrimaryActionButton(
+                            text = if (submitting) "落星中…" else "落星",
+                            enabled = !submitting && draft.content.isNotBlank(),
+                            motionEnabled = motionEnabled,
+                            onClick = { submit() },
+                        )
+                    }
                 }
                 // Header (title + 收起/落星) stays pinned; only the body scrolls.
                 Column(
@@ -265,29 +329,29 @@ internal fun QuickCaptureSheet(
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 14.dp),
+                        .padding(bottom = 12.dp),
                 ) {
-                if (!compact) {
-                    InlineNote(
-                        "只写一句即可，其余默认留空。落星后可在详情里继续编辑。",
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-
                 SectionLabel("正文")
+                val inputInteraction = remember { MutableInteractionSource() }
+                val inputFocused by inputInteraction.collectIsFocusedAsState()
                 BasicTextField(
                     value = draft.content,
                     onValueChange = { text ->
                         applyDraft(draft.copy(content = text))
                     },
+                    interactionSource = inputInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 96.dp)
+                        .heightIn(min = 64.dp, max = 148.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(colors.backgroundTop.copy(alpha = 0.55f))
+                        .background(colors.surfaceRecessed)
                         .border(
-                            width = stardustHairline(),
-                            color = if (error != null) colors.dangerMuted else colors.hairlineStrong,
+                            width = if (error != null || inputFocused) 1.dp else stardustHairline(),
+                            color = when {
+                                error != null -> colors.dangerMuted
+                                inputFocused -> colors.inputFocusBorder
+                                else -> colors.controlOutline
+                            },
                             shape = RoundedCornerShape(8.dp),
                         )
                         .focusRequester(focusRequester)
@@ -334,24 +398,27 @@ internal fun QuickCaptureSheet(
 
                 if (rolePreferences != null) {
                     if (compact) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                     } else {
-                        SectionLabel("星点角色")
+                        SectionLabel("角色 · 互斥")
                     }
                     StarRoleRow(
                         motherSelected = draft.isMother,
                         whisperSelected = draft.isWhisper,
-                        onMotherChange = {
-                            if (!submitting) applyDraft(draft.copy(isMother = !draft.isMother))
-                        },
-                        onWhisperChange = {
-                            if (!submitting) applyDraft(draft.copy(isWhisper = !draft.isWhisper))
+                        onMotherChange = {},
+                        onWhisperChange = {},
+                        onValidateRoleChange = onValidateRoles,
+                        onValidationError = { submitError = it },
+                        onRoleToggle = { nextMother, nextWhisper ->
+                            if (!submitting) {
+                                applyDraft(draft.copy(isMother = nextMother, isWhisper = nextWhisper))
+                            }
                         },
                     )
                 }
 
                 if (!compact) {
-                SectionLabel("分类 · 可清空")
+                SectionLabel("分类")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -368,7 +435,9 @@ internal fun QuickCaptureSheet(
                         ChoiceChip(
                             label = category.name,
                             selected = draft.categoryId == category.id,
-                            dot = parseCategoryColorHex(category.colorHex),
+                            dot = colors.displaySwatchColor(
+                                parseCategoryColorHex(category.colorHex) ?: StarSpectrum.Uncategorized,
+                            ),
                             onClick = {
                                 applyDraft(
                                     draft.copy(
@@ -385,7 +454,7 @@ internal fun QuickCaptureSheet(
                     )
                 }
 
-                SectionLabel("挂载父星 · 默认折叠")
+                SectionLabel("父星")
                 val parentNode = draft.parentId?.let { snapshot.byId[it] }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -409,12 +478,14 @@ internal fun QuickCaptureSheet(
                         )
                     }
                 }
-                InlineNote(
-                    "不选即根星；保存时再次校验父星存在。",
-                    modifier = Modifier.padding(top = 4.dp),
-                )
 
                 SectionLabel("状态")
+                val statusTint = colors.displaySwatchColor(
+                    draft.categoryId
+                        ?.let { id -> categories.firstOrNull { it.id == id }?.colorHex }
+                        ?.let(::parseCategoryColorHex)
+                        ?: colors.starUncategorized,
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -426,15 +497,12 @@ internal fun QuickCaptureSheet(
                         ChoiceChip(
                             label = starStatusLabel(status, statusConfig),
                             selected = draft.status == status,
-                            dot = statusConfig.statusColor(status),
+                            dot = statusTint,
+                            icon = statusConfig.icon(status),
                             onClick = { applyDraft(draft.copy(status = status)) },
                         )
                     }
                 }
-                InlineNote(
-                    "默认${statusConfig.name(StarStatus.RAW)}；选择${statusConfig.name(StarStatus.LANDED)}时立即记录落地时间。",
-                    modifier = Modifier.padding(top = 4.dp),
-                )
                 }
 
                 if (submitting) {
@@ -488,27 +556,65 @@ internal fun QuickCaptureSheet(
 private fun PrimaryActionButton(
     text: String,
     enabled: Boolean,
+    motionEnabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressTarget = if (enabled && pressed) 1f else 0f
+    val pressProgress by animateFloatAsState(
+        targetValue = pressTarget,
+        animationSpec = formCPressAnimationSpec(motionEnabled, pressTarget > 0f),
+        label = "capturePrimaryPress",
+    )
+    // 三级终局主按钮（形式 C · 落星）：纯文字无圆点/无图标，低饱和钢蓝实底（夜视暗红），
+    // 非夜视按压向画布压暗 12%，夜视保留提亮；禁用为透明底 + 不透明弱描边 + 可读暗红/ muted 字。
+    val shape = RoundedCornerShape(8.dp)
+    val fill = if (!enabled) {
+        colors.primaryCDisabledFill
+    } else {
+        blendSrgb(colors.primaryCEnabledFill, colors.primaryCPressedFill, pressProgress)
+    }
+    val outline = if (!enabled) {
+        colors.primaryCDisabledBorder
+    } else {
+        blendSrgb(colors.primaryCEnabledBorder, colors.primaryCPressedBorder, pressProgress)
+    }
+    val labelColor = if (!enabled) {
+        colors.primaryCDisabledInk
+    } else {
+        blendSrgb(colors.primaryCEnabledInk, colors.primaryCPressedInk, pressProgress)
+    }
     Box(
         modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (enabled) colors.accentPrimary else colors.surfaceElevated)
-            .border(
-                width = stardustHairline(),
-                color = if (enabled) colors.accentPrimary else colors.hairline,
-                shape = RoundedCornerShape(8.dp),
+            .heightIn(min = StardustPrimaryCSpec.TOUCH_TARGET_DP.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
             )
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            // 48dp 热区包住 36dp 视觉实底（上下各 6dp 透明按压区）。
+            .padding(vertical = ((StardustPrimaryCSpec.TOUCH_TARGET_DP - StardustPrimaryCSpec.VISUAL_HEIGHT_DP) / 2).dp)
+            .height(StardustPrimaryCSpec.VISUAL_HEIGHT_DP.dp)
+            .clip(shape)
+            .background(fill, shape)
+            .border(
+                width = 1.dp,
+                color = outline,
+                shape = shape,
+            )
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
             style = StardustType.bodyCompact,
-            color = if (enabled) colors.onAccent else colors.textMuted,
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -535,10 +641,6 @@ private fun QuickParentPickerDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text("选择父星", style = StardustType.pageTitle, color = colors.textPrimary)
-                InlineNote(
-                    "不选即根星；新星只能挂到已有星下，不会形成环。",
-                    modifier = Modifier.padding(top = 4.dp),
-                )
                 Spacer(Modifier.height(8.dp))
                 ActionButton(
                     text = "不挂父星（根星）",

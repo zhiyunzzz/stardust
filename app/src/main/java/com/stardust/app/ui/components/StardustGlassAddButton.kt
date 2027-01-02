@@ -17,14 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.stardust.app.ui.theme.StardustTheme
+import com.stardust.app.ui.theme.pressFill
 import com.stardust.app.ui.theme.motion.StardustHaptics
 import com.stardust.app.ui.theme.motion.StardustMotionSpec
+import com.stardust.app.ui.settings.rememberStardustHapticFeedback
 
 /** Touch target of the L0 primary action. */
 private const val HIT_SIZE_DP = 72
@@ -44,7 +45,7 @@ private const val PLUS_WIDTH_DP = 1.25f
  * are intentionally gone. There is no blur, no RenderEffect, no translucent
  * wash, no gradient rim and no glow anywhere in this component.
  *
- * Pressing inverts the disc to `accent.primary` with `accent.onPrimary` ink
+ * Pressing tints the disc to the neutral `surface.pressFill` with `text.primary` ink
  * over [StardustMotionSpec.PressIn] on [StardustMotionSpec.Detent]; releasing
  * returns over [StardustMotionSpec.PressOut] on [StardustMotionSpec.ShutterOpen].
  * Both curves are monotonic, so nothing overshoots, and the transition
@@ -59,7 +60,7 @@ fun StardustGlassAddButton(
     val colors = StardustTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberStardustHapticFeedback()
 
     val durationMillis = when {
         !animatorEnabled -> StardustMotionSpec.HardCut
@@ -70,12 +71,12 @@ fun StardustGlassAddButton(
     val colorSpec = tween<Color>(durationMillis = durationMillis, easing = easing)
 
     val disc by animateColorAsState(
-        targetValue = if (pressed) colors.accentPrimary else colors.surfaceElevated,
+        targetValue = if (pressed) colors.pressFill else colors.surfaceElevated,
         animationSpec = colorSpec,
         label = "addButtonDisc",
     )
     val ink by animateColorAsState(
-        targetValue = if (pressed) colors.onAccent else colors.textPrimary,
+        targetValue = colors.textPrimary,
         animationSpec = colorSpec,
         label = "addButtonInk",
     )

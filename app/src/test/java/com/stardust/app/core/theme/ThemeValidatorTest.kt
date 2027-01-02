@@ -146,6 +146,50 @@ class ThemeValidatorTest {
         }
     }
 
+    @Test fun chromaGuardCoversEveryPrimaryActionAndSelectionToken() {
+        val spec = defaults.baseline
+        val tokens = listOf(
+            "primaryAction" to listOf(
+                "enabledFill", "enabledBorder", "enabledInk", "pressedFill",
+                "pressedBorder", "pressedInk", "disabledBorder", "disabledInk",
+            ),
+            "selection" to listOf("fill", "pressFill", "outline", "indicatorBar", "disabledBorder", "disabledText"),
+        ).flatMap { (section, keys) -> keys.map { section to it } }
+        val paths = spec.paletteColors().map { it.path }.toSet()
+        for ((section, key) in tokens) {
+            assertTrue("paletteColors missing $section.$key", "palette.$section.$key" in paths)
+            val neon = replace(spec.toJson(), "palette", section, key, JsonValue.Str("#FF00FF"))
+            val result = ThemeValidator.validate(neon, defaults)
+            val violation = result.violations.single()
+            assertEquals("$.palette.$section.$key", violation.path)
+            assertEquals("CHROMA_GUARD_VIOLATION", violation.code)
+        }
+        val unlocked = replace(
+            replace(spec.toJson(), "palette", "selection", "indicatorBar", JsonValue.Str("#FF00FF")),
+            "guards", "chromaGuard", JsonValue.Bool(false),
+        )
+        assertTrue(ThemeValidator.validate(unlocked, defaults).ok)
+    }
+
+    @Test fun legacyNightVisionDangerTextIsNormalizedOnlyForNightVision() {
+        val nv = defaults.preset("nightVision")!!.spec.toJson()
+        for (legacy in listOf("#CC625D", "#cc625d", "#Cc625d")) {
+            val result = ThemeValidator.validate(replace(nv, "nightVision", "danger", "text", JsonValue.Str(legacy)), defaults)
+            assertTrue(result.ok)
+            assertEquals("#C77A74", result.spec!!.string("nightVision.danger.text"))
+        }
+        val invalid = ThemeValidator.validate(replace(nv, "nightVision", "danger", "text", JsonValue.Str("#00FF00")), defaults)
+        assertFalse(invalid.ok)
+        assertNull(invalid.spec)
+        assertTrue(invalid.violations.any { it.path == "$.nightVision.danger.text" })
+        val standard = ThemeValidator.validate(
+            replace(defaults.baseline.toJson(), "nightVision", "danger", "text", JsonValue.Str("#CC625D")),
+            defaults,
+        )
+        assertFalse(standard.ok)
+        assertTrue(standard.violations.any { it.path == "$.nightVision.danger.text" })
+    }
+
     private fun replace(root: JsonValue.Obj, vararg pathAndValue: Any): JsonValue.Obj {
         val path = pathAndValue.dropLast(1).map { it as String }
         val value = pathAndValue.last() as JsonValue

@@ -134,6 +134,7 @@ data class StarRenderSnapshot(
             applyDimming: Boolean = true,
             dormancy: DormancyParams = DormancyParams(),
             starSize: StarSizeParams = StarSizeParams(),
+            whisperIds: Set<String> = emptySet(),
         ): StarRenderSnapshot {
             if (stars.isEmpty()) {
                 return StarRenderSnapshot(
@@ -159,7 +160,10 @@ data class StarRenderSnapshot(
             // S2b: auto stars get a deterministic golden-angle slot; manual
             // stars keep their stored coordinates. Every downstream position
             // (node pos, subtree centroid, viewport fit) consumes this map.
-            val layout = StarAutoLayout.layout(uniqueStars)
+            // Whisper stars that are not manually pinned are laid out on the
+            // outer ring around the non-whisper core (WhisperRingLayout);
+            // manual positions are never touched.
+            val layout = StarAutoLayout.layout(uniqueStars, whisperIds)
 
             // 2. Resolve declared parents to indices; -1 = root or missing parent.
             val declaredParent = IntArray(count) { index ->

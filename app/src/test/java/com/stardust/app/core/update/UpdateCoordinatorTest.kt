@@ -322,6 +322,58 @@ class UpdateCoordinatorTest {
     }
 
     @Test
+    fun missingDigestBlocksDownloadAndInstallerHandOff() = runBlocking {
+        val dir = newDir()
+        val installer = FakeInstaller()
+        var downloads = 0
+        val downloader = UpdateDownloader { _, _, _ -> downloads += 1 }
+        val coordinator = newCoordinator(
+            dir,
+            installer,
+            source = { releaseJson(digest = null, body = "这一版没有提供任何校验值") },
+            downloader = downloader,
+        )
+        coordinator.checkForUpdates()
+        val failed = coordinator.state.value as UpdateState.Failed
+        assertEquals(UpdateRetry.CHECK, failed.retry)
+        assertTrue(failed.message.contains("SHA-256"))
+        assertEquals("missing hash must not trigger a download", 0, downloads)
+        assertFalse(File(dir, "updates").exists())
+        assertEquals(0, installer.launchCount)
+        coordinator.downloadAndVerify()
+        assertTrue(coordinator.state.value is UpdateState.Failed)
+        assertEquals(0, downloads)
+        assertEquals(0, installer.launchCount)
+    }
+
+    @Test
+    fun conflictingReleaseNoteHashesBlockDownloadAndInstallerHandOff() = runBlocking {
+        val dir = newDir()
+        val installer = FakeInstaller()
+        var downloads = 0
+        val downloader = UpdateDownloader { _, _, _ -> downloads += 1 }
+        val other = "cd".repeat(32)
+        val coordinator = newCoordinator(
+            dir,
+            installer,
+            // JSON string escape: the two hashes are on separate lines of the release notes body.
+            source = { releaseJson(digest = null, body = "sha256: $goodSha\\nsha256: $other") },
+            downloader = downloader,
+        )
+        coordinator.checkForUpdates()
+        val failed = coordinator.state.value as UpdateState.Failed
+        assertEquals(UpdateRetry.CHECK, failed.retry)
+        assertTrue(failed.message.contains("冲突"))
+        assertEquals("conflicting hashes must not trigger a download", 0, downloads)
+        assertFalse(File(dir, "updates").exists())
+        assertEquals(0, installer.launchCount)
+        coordinator.downloadAndVerify()
+        assertTrue(coordinator.state.value is UpdateState.Failed)
+        assertEquals(0, downloads)
+        assertEquals(0, installer.launchCount)
+    }
+
+    @Test
     fun disposingCancelsPendingUpdateAndRemovesCachedArtifacts() = runBlocking {
         val dir = newDir()
         val installer = FakeInstaller(permitted = false)

@@ -49,16 +49,18 @@ import com.stardust.app.data.local.entity.StarStatus
 import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.ui.components.StardustIcon
 import com.stardust.app.ui.components.StardustIconButton
+import com.stardust.app.ui.components.StatusGlyph
 import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.starmap.ActionButton
 import com.stardust.app.ui.starmap.ChoiceChip
 import com.stardust.app.ui.starmap.InlineNote
 import com.stardust.app.ui.starmap.SheetCard
-import com.stardust.app.ui.starmap.statusColor
 import com.stardust.app.ui.starmap.starStatusLabel
-import com.stardust.app.ui.theme.StarSpectrum
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
+import com.stardust.app.ui.theme.controlOutline
+import com.stardust.app.ui.theme.displaySwatchColor
+import com.stardust.app.ui.theme.inputFocusBorder
 import com.stardust.app.ui.theme.stardustHairline
 import java.time.Instant
 import java.time.ZoneId
@@ -209,11 +211,11 @@ fun StarExplorerScreen(
                         null
                     },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceElevated,
-                        unfocusedContainerColor = colors.surfaceElevated,
-                        focusedBorderColor = colors.hairlineStrong,
-                        unfocusedBorderColor = colors.hairline,
-                        cursorColor = colors.accentPrimary,
+                        focusedContainerColor = colors.surfaceRecessed,
+                        unfocusedContainerColor = colors.surfaceRecessed,
+                        focusedBorderColor = colors.inputFocusBorder,
+                        unfocusedBorderColor = colors.controlOutline,
+                        cursorColor = colors.textPrimary,
                     ),
                 )
             }
@@ -239,14 +241,16 @@ fun StarExplorerScreen(
                         ChoiceChip(
                             label = "未分类",
                             selected = selectedCategoryId == UNCATEGORIZED_FILTER,
-                            dot = StarSpectrum.Uncategorized,
+                            dot = colors.displaySwatchColor(colors.starUncategorized),
                             onClick = { selectedCategoryId = UNCATEGORIZED_FILTER },
                         )
                         categories.forEach { category ->
                             ChoiceChip(
                                 label = category.name,
                                 selected = selectedCategoryId == category.id,
-                                dot = categoryDot(category.colorHex),
+                                dot = colors.displaySwatchColor(
+                                    categoryDot(category.colorHex, colors.starUncategorized),
+                                ),
                                 onClick = {
                                     selectedCategoryId =
                                         if (selectedCategoryId == category.id) null else category.id
@@ -274,7 +278,8 @@ fun StarExplorerScreen(
                             ChoiceChip(
                                 label = starStatusLabel(status, statusConfig),
                                 selected = status in selectedStatuses,
-                                dot = statusConfig.statusColor(status),
+                                dot = colors.displaySwatchColor(colors.starUncategorized),
+                                icon = statusConfig.icon(status),
                                 onClick = {
                                     selectedStatuses = if (status in selectedStatuses) {
                                         selectedStatuses - status
@@ -368,7 +373,7 @@ fun StarExplorerScreen(
                                 Text(
                                     text = "重置筛选",
                                     style = StardustType.numericMeta,
-                                    color = colors.accentPrimary,
+                                    color = colors.textPrimary,
                                 )
                             }
                         }
@@ -446,6 +451,9 @@ private fun SpotlightCard(
     onPickAnother: () -> Unit,
 ) {
     val colors = StardustTheme.colors
+    val statusTint = colors.displaySwatchColor(
+        categoryDot(category?.colorHex, colors.starUncategorized),
+    )
     SheetCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -453,7 +461,7 @@ private fun SpotlightCard(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(categoryDot(category?.colorHex)),
+                        .background(statusTint),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -468,11 +476,10 @@ private fun SpotlightCard(
                 color = colors.textPrimary,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(statusConfig.statusColor(star.status)),
+                StatusGlyph(
+                    icon = statusConfig.displayIconForStar(star.id, star.status),
+                    color = statusTint,
+                    modifier = Modifier.size(12.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 InlineNote(metaLine(star, category, statusConfig))
@@ -512,9 +519,13 @@ private fun StarTimelineRow(
     onClick: () -> Unit,
 ) {
     val colors = StardustTheme.colors
+    val statusTint = colors.displaySwatchColor(
+        categoryDot(category?.colorHex, colors.starUncategorized),
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RowShape)
             .background(colors.surfaceSheet)
             .border(stardustHairline(), colors.hairline, RowShape)
@@ -526,7 +537,7 @@ private fun StarTimelineRow(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(categoryDot(category?.colorHex)),
+                .background(statusTint),
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -538,11 +549,10 @@ private fun StarTimelineRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(statusConfig.statusColor(star.status)),
+                StatusGlyph(
+                    icon = statusConfig.displayIconForStar(star.id, star.status),
+                    color = statusTint,
+                    modifier = Modifier.size(12.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -582,6 +592,9 @@ private fun StarForestRow(
     onToggle: () -> Unit,
 ) {
     val colors = StardustTheme.colors
+    val statusTint = colors.displaySwatchColor(
+        categoryDot(category?.colorHex, colors.starUncategorized),
+    )
     val indent = (row.depth.coerceAtMost(7) * 14).dp
     Row(
         modifier = Modifier
@@ -618,7 +631,7 @@ private fun StarForestRow(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(categoryDot(category?.colorHex)),
+                .background(statusTint),
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -630,11 +643,10 @@ private fun StarForestRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(statusConfig.statusColor(row.star.status)),
+                StatusGlyph(
+                    icon = statusConfig.displayIconForStar(row.star.id, row.star.status),
+                    color = statusTint,
+                    modifier = Modifier.size(12.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -663,9 +675,9 @@ private fun metaLine(
 
 private fun formatDate(millis: Long): String = RowDateFormatter.format(Instant.ofEpochMilli(millis))
 
-private fun categoryDot(colorHex: String?): Color {
-    val hex = colorHex?.trim()?.takeIf { it.isNotEmpty() } ?: return StarSpectrum.Uncategorized
+private fun categoryDot(colorHex: String?, fallback: Color): Color {
+    val hex = colorHex?.trim()?.takeIf { it.isNotEmpty() } ?: return fallback
     val normalized = if (hex.startsWith('#')) hex else "#$hex"
     return runCatching { Color(normalized.toColorInt()) }
-        .getOrElse { StarSpectrum.Uncategorized }
+        .getOrElse { fallback }
 }

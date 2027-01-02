@@ -1,25 +1,51 @@
 package com.stardust.app.core.status
 
-import com.stardust.app.core.category.CategoryRules
 import com.stardust.app.data.local.entity.StarStatus
 import java.util.Locale
 
 /**
- * Restrained astronomical-instrument glyph icons selectable in status settings.
+ * Monochrome status silhouettes selectable in status settings. Shape is the
+ * only thing a status owns; every tint comes from the star's category.
  *
- * The cluttered crosshair/plus option is deliberately excluded; [DOT] is the
- * default and universal fallback for missing or legacy tokens (including
- * `"CROSSHAIR"`).
+ * Persistence uses [storageKey] (snake_case). The whitelist is exactly twelve
+ * solid silhouettes: the three built-ins first, then the nine picker options
+ * in display order (pentagram … comet_core). Older builds wrote enum names and
+ * retired keys (`diamond`, `open_orbit`, `saturn_bar`, `leveled_saturn`,
+ * `orbit_planet`, …); [fromStored] migrates them without touching Room or
+ * user data. Retired crosshair and unknown tokens fall back to [DOT].
  */
-enum class StarStatusIcon(val label: String) {
-    DOT("实心圆点"),
-    RING("空心细环"),
-    CORE_RING("环心圆点");
+enum class StarStatusIcon(val label: String, val storageKey: String, val isDefault: Boolean = false) {
+    DOT("圆点", "dot", isDefault = true),
+    SPARK_4("四芒星", "spark_4", isDefault = true),
+    HEXAGRAM("六芒星", "hexagram", isDefault = true),
+    PENTAGRAM("五芒星", "pentagram"),
+    OCTAGRAM("八芒星", "octagram"),
+    CRESCENT("弦月", "crescent"),
+    HALF_DISK("半月", "half_disk"),
+    HEXAGON("六角", "hexagon"),
+    TRIANGLE("三棱", "triangle"),
+    BINARY("双星", "binary"),
+    CLUSTER("星簇", "cluster"),
+    COMET_CORE("彗核", "comet_core");
 
     companion object {
         fun fromStored(raw: String?): StarStatusIcon {
             if (raw.isNullOrBlank()) return DOT
-            return entries.firstOrNull { it.name == raw.trim().uppercase(Locale.ROOT) } ?: DOT
+            return when (raw.trim().lowercase(Locale.ROOT)) {
+                "dot", "stardust_cluster", "core_ring" -> DOT
+                "spark_4", "spark4", "diamond", "open_orbit", "orbit_planet", "orbitplanet", "ring" -> SPARK_4
+                "hexagram", "saturn_bar", "leveled_saturn" -> HEXAGRAM
+                "pentagram" -> PENTAGRAM
+                "octagram" -> OCTAGRAM
+                "crescent" -> CRESCENT
+                "half_disk" -> HALF_DISK
+                "hexagon" -> HEXAGON
+                "triangle" -> TRIANGLE
+                "binary" -> BINARY
+                "cluster" -> CLUSTER
+                "comet_core" -> COMET_CORE
+                else -> DOT
+            }
         }
     }
 }
@@ -34,23 +60,22 @@ enum class StarStatusIcon(val label: String) {
 data class CustomStarStatus(
     val id: String,
     val name: String,
-    val colorHex: String,
     val icon: StarStatusIcon = StarStatusIcon.DOT,
     val baseStatus: StarStatus = StarStatus.RAW,
 )
 
 /**
- * Display-only labels, hues, icons, ordering and optional custom statuses.
+ * Display-only labels, icons, ordering and optional custom statuses.
  *
  * The persisted Room `stars.status` column remains the three-value enum.
  * Built-in statuses can never be deleted; deleting a custom status clears any
  * star bindings pointing to it so affected stars safely fall back to their
- * persisted [StarStatus].
+ * persisted [StarStatus]. Colors are deliberately absent: status glyphs are
+ * tinted by the star's category at every render site.
  */
 data class StarStatusConfig(
     val order: List<StarStatus>,
     val names: Map<StarStatus, String>,
-    val colors: Map<StarStatus, String>,
     val icons: Map<StarStatus, StarStatusIcon> = DEFAULT_ICONS,
     val customStatuses: List<CustomStarStatus> = emptyList(),
     val starCustomStatus: Map<String, String> = emptyMap(),
@@ -65,9 +90,6 @@ data class StarStatusConfig(
         require(names.values.map(::canonicalName).toSet().size == names.size) {
             "status display names must be unique"
         }
-        require(StarStatus.entries.all { status -> CategoryRules.normalizeColorHex(colors[status].orEmpty()) == colors[status] }) {
-            "every status needs a canonical #RRGGBB colour"
-        }
         require(StarStatus.entries.all { status -> icons[status] != null }) {
             "every built-in status needs an icon"
         }
@@ -81,9 +103,8 @@ data class StarStatusConfig(
 
     fun name(status: StarStatus): String = names.getValue(status)
 
-    fun colorHex(status: StarStatus): String = colors.getValue(status)
-
-    fun icon(status: StarStatus): StarStatusIcon = icons[status] ?: StarStatusIcon.DOT
+    fun icon(status: StarStatus): StarStatusIcon =
+        icons[status] ?: StarStatusIcon.DOT
 
     fun customStatusById(id: String?): CustomStarStatus? =
         if (id == null) null else customStatuses.firstOrNull { it.id == id }
@@ -95,11 +116,18 @@ data class StarStatusConfig(
     fun displayNameForStar(starId: String, fallbackStatus: StarStatus): String =
         customStatusForStar(starId)?.name ?: name(fallbackStatus)
 
-    fun displayColorHexForStar(starId: String, fallbackStatus: StarStatus): String =
-        customStatusForStar(starId)?.colorHex ?: colorHex(fallbackStatus)
-
     fun displayIconForStar(starId: String, fallbackStatus: StarStatus): StarStatusIcon =
         customStatusForStar(starId)?.icon ?: icon(fallbackStatus)
+
+    /**
+     * Shape-only overrides for stars bound to a custom status. Passed to the
+     * star-map scene alongside [icons]; never carries colour — the canvas keeps
+     * tinting by the star's category.
+     */
+    fun starIconOverrides(): Map<String, StarStatusIcon> =
+        starCustomStatus.mapNotNull { (starId, customId) ->
+            customStatusById(customId)?.let { starId to it.icon }
+        }.toMap()
 
     /** Returns null when [input] is a valid, unique display name for [status]. */
     fun nameError(status: StarStatus, input: String): String? {
@@ -133,22 +161,12 @@ data class StarStatusConfig(
         }
     }
 
-    fun colorError(input: String): String? =
-        if (CategoryRules.normalizeColorHex(input) == null) "色值需为 #RRGGBB" else null
-
     /** Returns a validated copy, or null when the name is rejected. */
     fun withName(status: StarStatus, input: String): StarStatusConfig? {
         if (nameError(status, input) != null) return null
         val normalized = normalizeName(input)
         if (normalized == name(status)) return this
         return copy(names = names + (status to normalized))
-    }
-
-    /** Returns a canonical-colour copy, or null when [input] is not #RRGGBB. */
-    fun withColor(status: StarStatus, input: String): StarStatusConfig? {
-        val normalized = CategoryRules.normalizeColorHex(input) ?: return null
-        if (normalized == colorHex(status)) return this
-        return copy(colors = colors + (status to normalized))
     }
 
     fun withIcon(status: StarStatus, icon: StarStatusIcon): StarStatusConfig {
@@ -169,18 +187,15 @@ data class StarStatusConfig(
     fun withAddedCustomStatus(
         id: String,
         rawName: String,
-        rawColor: String,
         icon: StarStatusIcon,
         baseStatus: StarStatus,
     ): StarStatusConfig? {
         if (customStatuses.size >= MAX_CUSTOM_STATUSES) return null
         if (!isValidCustomId(id) || customStatuses.any { it.id == id }) return null
         if (customNameError(null, rawName) != null) return null
-        val normalizedColor = CategoryRules.normalizeColorHex(rawColor) ?: return null
         val entry = CustomStarStatus(
             id = id,
             name = normalizeName(rawName),
-            colorHex = normalizedColor,
             icon = icon,
             baseStatus = baseStatus,
         )
@@ -190,17 +205,14 @@ data class StarStatusConfig(
     fun withUpdatedCustomStatus(
         id: String,
         rawName: String,
-        rawColor: String,
         icon: StarStatusIcon,
         baseStatus: StarStatus,
     ): StarStatusConfig? {
         val index = customStatuses.indexOfFirst { it.id == id }
         if (index < 0) return null
         if (customNameError(id, rawName) != null) return null
-        val normalizedColor = CategoryRules.normalizeColorHex(rawColor) ?: return null
         val updated = customStatuses[index].copy(
             name = normalizeName(rawName),
-            colorHex = normalizedColor,
             icon = icon,
             baseStatus = baseStatus,
         )
@@ -238,8 +250,7 @@ data class StarStatusConfig(
         put(ORDER_KEY, order.joinToString(",") { it.name })
         for (status in StarStatus.entries) {
             put(nameKey(status), name(status))
-            put(colorKey(status), colorHex(status))
-            put(iconKey(status), icon(status).name)
+            put(iconKey(status), icon(status).storageKey)
         }
         put(CUSTOM_STATUSES_KEY, encodeCustomStatuses(customStatuses))
         put(CUSTOM_STAR_MAP_KEY, encodeStarMap(starCustomStatus))
@@ -253,7 +264,9 @@ data class StarStatusConfig(
         const val ORDER_KEY = "order"
         const val CUSTOM_STATUSES_KEY = "custom_statuses"
         const val CUSTOM_STAR_MAP_KEY = "custom_star_map"
-        private const val CODEC_PREFIX = "v1:"
+        private const val CUSTOM_CODEC_PREFIX = "v2:"
+        private const val LEGACY_CUSTOM_CODEC_PREFIX = "v1:"
+        private const val STAR_MAP_CODEC_PREFIX = "v1:"
 
         val DEFAULT_NAMES: Map<StarStatus, String> = mapOf(
             StarStatus.RAW to "原星",
@@ -261,28 +274,17 @@ data class StarStatusConfig(
             StarStatus.LANDED to "已落地",
         )
 
-        /** Restrained instrument hues; none competes with the category palette. */
-        val DEFAULT_COLORS: Map<StarStatus, String> = mapOf(
-            StarStatus.RAW to "#C9D1DB",
-            StarStatus.INCUBATING to "#C9A36F",
-            StarStatus.LANDED to "#8FB7B3",
-        )
-
-        /**
-         * Solid dot is the default & fallback; crosshair is removed from the
-         * status customizer so the map stays calm and uncluttered.
-         */
+        /** Default built-in silhouettes; any status may switch to another icon. */
         val DEFAULT_ICONS: Map<StarStatus, StarStatusIcon> = mapOf(
             StarStatus.RAW to StarStatusIcon.DOT,
-            StarStatus.INCUBATING to StarStatusIcon.RING,
-            StarStatus.LANDED to StarStatusIcon.DOT,
+            StarStatus.INCUBATING to StarStatusIcon.SPARK_4,
+            StarStatus.LANDED to StarStatusIcon.HEXAGRAM,
         )
 
         val STORAGE_KEYS: List<String> = buildList {
             add(ORDER_KEY)
             for (status in StarStatus.entries) {
                 add(nameKey(status))
-                add(colorKey(status))
                 add(iconKey(status))
             }
             add(CUSTOM_STATUSES_KEY)
@@ -292,25 +294,24 @@ data class StarStatusConfig(
         val DEFAULT = StarStatusConfig(
             order = StarStatus.entries.toList(),
             names = DEFAULT_NAMES,
-            colors = DEFAULT_COLORS,
             icons = DEFAULT_ICONS,
         )
 
         fun nameKey(status: StarStatus): String = "name_${status.name}"
-
-        fun colorKey(status: StarStatus): String = "color_${status.name}"
 
         fun iconKey(status: StarStatus): String = "icon_${status.name}"
 
         /**
          * Loads one complete snapshot.
          *
-         * Built-in `order`/`name_*`/`color_*` keep strict validation so a
+         * Built-in `order`/`name_*` keep strict validation so a
          * half-written core snapshot falls back to [DEFAULT]. Missing or
          * legacy `icon_*` tokens (including `"CROSSHAIR"`) safely degrade to
-         * [StarStatusIcon.DOT]. Corrupt custom status payloads degrade to
-         * empty lists/maps without breaking built-in statuses, and dangling
-         * star bindings are dropped so stars fall back to built-in status.
+         * [StarStatusIcon.DOT]. Legacy `color_*` keys and the legacy color slot
+         * in custom payloads are read but ignored, never validated or rewritten.
+         * Corrupt custom status payloads degrade to empty lists/maps without
+         * breaking built-in statuses, and dangling star bindings are dropped
+         * so stars fall back to built-in status.
          */
         fun fromStored(stored: Map<String, String?>): StarStatusConfig {
             val order = parseOrder(stored[ORDER_KEY]) ?: return DEFAULT
@@ -321,11 +322,6 @@ data class StarStatusConfig(
                 val candidate = normalizeName(raw)
                 if (!isValidNameShape(candidate) || !seen.add(canonicalName(candidate))) return DEFAULT
                 names[status] = candidate
-            }
-            val colors = LinkedHashMap<StarStatus, String>()
-            for (status in StarStatus.entries) {
-                val raw = stored[colorKey(status)] ?: DEFAULT_COLORS.getValue(status)
-                colors[status] = CategoryRules.normalizeColorHex(raw) ?: return DEFAULT
             }
             val icons = LinkedHashMap<StarStatus, StarStatusIcon>()
             for (status in StarStatus.entries) {
@@ -342,7 +338,6 @@ data class StarStatusConfig(
             return StarStatusConfig(
                 order = order,
                 names = names,
-                colors = colors,
                 icons = icons,
                 customStatuses = customStatuses,
                 starCustomStatus = starMap,
@@ -350,13 +345,12 @@ data class StarStatusConfig(
         }
 
         private fun encodeCustomStatuses(entries: List<CustomStarStatus>): String {
-            if (entries.isEmpty()) return CODEC_PREFIX
-            return CODEC_PREFIX + entries.joinToString("\n") { entry ->
+            if (entries.isEmpty()) return CUSTOM_CODEC_PREFIX
+            return CUSTOM_CODEC_PREFIX + entries.joinToString("\n") { entry ->
                 listOf(
                     escapeField(entry.id),
                     escapeField(entry.name),
-                    entry.colorHex,
-                    entry.icon.name,
+                    entry.icon.storageKey,
                     entry.baseStatus.name,
                 ).joinToString("|")
             }
@@ -366,8 +360,10 @@ data class StarStatusConfig(
             raw: String?,
             takenNames: MutableSet<String>,
         ): List<CustomStarStatus> {
-            if (raw.isNullOrEmpty() || !raw.startsWith(CODEC_PREFIX)) return emptyList()
-            val body = raw.removePrefix(CODEC_PREFIX)
+            val legacy = raw != null && raw.startsWith(LEGACY_CUSTOM_CODEC_PREFIX)
+            val current = raw != null && raw.startsWith(CUSTOM_CODEC_PREFIX)
+            if (raw.isNullOrEmpty() || (!legacy && !current)) return emptyList()
+            val body = raw.removePrefix(if (legacy) LEGACY_CUSTOM_CODEC_PREFIX else CUSTOM_CODEC_PREFIX)
             if (body.isEmpty()) return emptyList()
             val lines = body.split("\n")
             if (lines.size > MAX_CUSTOM_STATUSES) return emptyList()
@@ -375,19 +371,19 @@ data class StarStatusConfig(
             val seenIds = HashSet<String>()
             for (line in lines) {
                 val parts = line.split("|")
-                if (parts.size != 5) return emptyList()
+                if (parts.size != if (legacy) 5 else 4) return emptyList()
                 val id = unescapeField(parts[0]) ?: return emptyList()
                 val name = unescapeField(parts[1])?.let(::normalizeName) ?: return emptyList()
-                val color = CategoryRules.normalizeColorHex(parts[2]) ?: return emptyList()
-                val icon = StarStatusIcon.fromStored(parts[3])
-                val base = StarStatus.entries.firstOrNull { it.name == parts[4] } ?: return emptyList()
+                // Legacy v1 payloads carry a color slot at [2]; it is ignored even if malformed.
+                val icon = StarStatusIcon.fromStored(if (legacy) parts[3] else parts[2])
+                val baseToken = if (legacy) parts[4] else parts[3]
+                val base = StarStatus.entries.firstOrNull { it.name == baseToken } ?: return emptyList()
                 if (!isValidCustomId(id) || !seenIds.add(id)) return emptyList()
                 if (!isValidNameShape(name) || !takenNames.add(canonicalName(name))) return emptyList()
                 result.add(
                     CustomStarStatus(
                         id = id,
                         name = name,
-                        colorHex = color,
                         icon = icon,
                         baseStatus = base,
                     ),
@@ -397,8 +393,8 @@ data class StarStatusConfig(
         }
 
         private fun encodeStarMap(bindings: Map<String, String>): String {
-            if (bindings.isEmpty()) return CODEC_PREFIX
-            return CODEC_PREFIX + bindings.entries
+            if (bindings.isEmpty()) return STAR_MAP_CODEC_PREFIX
+            return STAR_MAP_CODEC_PREFIX + bindings.entries
                 .asSequence()
                 .sortedBy { it.key }
                 .take(MAX_STAR_BINDINGS)
@@ -411,10 +407,10 @@ data class StarStatusConfig(
             raw: String?,
             validCustomIds: Set<String>,
         ): Map<String, String> {
-            if (raw.isNullOrEmpty() || validCustomIds.isEmpty() || !raw.startsWith(CODEC_PREFIX)) {
+            if (raw.isNullOrEmpty() || validCustomIds.isEmpty() || !raw.startsWith(STAR_MAP_CODEC_PREFIX)) {
                 return emptyMap()
             }
-            val body = raw.removePrefix(CODEC_PREFIX)
+            val body = raw.removePrefix(STAR_MAP_CODEC_PREFIX)
             if (body.isEmpty()) return emptyMap()
             val lines = body.split("\n")
             if (lines.size > MAX_STAR_BINDINGS) return emptyMap()

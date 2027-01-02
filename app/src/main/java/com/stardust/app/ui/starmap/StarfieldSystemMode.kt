@@ -20,19 +20,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stardust.app.StardustApp
+import com.stardust.app.core.settings.ReduceMotionPolicy
 
 /**
  * One reactive device-motion policy shared by the star map, S5 focus and S6
  * replay. [animatorEnabled] and [powerSaveMode] stay separate so tuning can
  * distinguish Reduce Motion (freeze only) from battery saver (freeze + dim),
  * while decorative motion uses [motionEnabled] for both.
+ *
+ * [reduceMotionPolicy] is the user's independent setting: ON forces
+ * [motionEnabled] to false regardless of system readings, OFF keeps it true,
+ * SYSTEM falls back to the system animator scale + battery saver reading.
  */
 @Immutable
 data class StarfieldSystemMode(
     val animatorEnabled: Boolean,
     val powerSaveMode: Boolean,
+    val reduceMotionPolicy: ReduceMotionPolicy = ReduceMotionPolicy.SYSTEM,
 ) {
-    val motionEnabled: Boolean get() = animatorEnabled && !powerSaveMode
+    val motionEnabled: Boolean
+        get() = when (reduceMotionPolicy) {
+            ReduceMotionPolicy.ON -> false
+            ReduceMotionPolicy.OFF -> true
+            ReduceMotionPolicy.SYSTEM -> animatorEnabled && !powerSaveMode
+        }
 }
 
 /**
@@ -45,6 +58,14 @@ data class StarfieldSystemMode(
 internal fun rememberStarfieldSystemMode(): StarfieldSystemMode {
     val context = LocalContext.current
     var mode by remember(context) { mutableStateOf(readStarfieldSystemMode(context)) }
+    val settings = (context.applicationContext as? StardustApp)?.container?.settingsPreferences
+    // The settings StateFlow is process-scoped and stable for this composition.
+    val policy = if (settings != null) {
+        val prefs by settings.settings.collectAsStateWithLifecycle()
+        prefs.reduceMotionPolicy
+    } else {
+        ReduceMotionPolicy.SYSTEM
+    }
 
     DisposableEffect(context) {
         val appContext = context.applicationContext
@@ -78,7 +99,7 @@ internal fun rememberStarfieldSystemMode(): StarfieldSystemMode {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         mode = readStarfieldSystemMode(context)
     }
-    return mode
+    return remember(mode, policy) { mode.copy(reduceMotionPolicy = policy) }
 }
 
 private fun readStarfieldSystemMode(context: Context): StarfieldSystemMode {

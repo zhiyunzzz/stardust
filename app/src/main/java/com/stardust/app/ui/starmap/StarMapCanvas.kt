@@ -33,12 +33,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.stardust.app.core.status.StarStatusIcon
-import com.stardust.app.core.theme.StarGlyphShape
 import com.stardust.app.core.theme.StarLinePattern
 import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.core.theme.StarfieldParams
 import com.stardust.app.data.local.entity.CategoryEntity
 import com.stardust.app.data.local.entity.StarStatus
+import com.stardust.app.ui.components.drawStatusGlyph
 import com.stardust.app.ui.theme.NightVisionPalette
 import com.stardust.app.ui.theme.LocalStardustStarfieldParams
 import com.stardust.app.ui.theme.LocalStardustThemeSpec
@@ -77,6 +77,8 @@ internal fun StarMapCanvas(
     motifIds: Set<String> = emptySet(),
     peerMotifIds: Set<String> = emptySet(),
     whisperIds: Set<String> = emptySet(),
+    motherIds: Set<String> = emptySet(),
+    showStatusArcs: Boolean = false,
     idleStarAlpha: Float = 1f,
     idleEdgeAlpha: Float = 1f,
     unselectedStarAlpha: Float = 0.30f,
@@ -94,6 +96,7 @@ internal fun StarMapCanvas(
     ambientNanos: State<Long>? = null,
     statusColors: Map<StarStatus, Color> = emptyMap(),
     statusIcons: Map<StarStatus, StarStatusIcon> = emptyMap(),
+    statusIconOverrides: Map<String, StarStatusIcon> = emptyMap(),
     customStarVisuals: Map<String, Pair<Color, StarStatusIcon>> = emptyMap(),
 ) {
     // Live gesture surfaces pass a State so only this canvas invalidates on
@@ -116,14 +119,14 @@ internal fun StarMapCanvas(
     val nightFraction = remember {
         Animatable(if (effectiveNightVision && !colors.isNightVision) 1f else 0f)
     }
-    LaunchedEffect(colors.isNightVision, nightVisionStars, systemMode.animatorEnabled) {
+    LaunchedEffect(colors.isNightVision, nightVisionStars, systemMode.motionEnabled) {
         if (colors.isNightVision) {
             nightFraction.snapTo(0f)
             return@LaunchedEffect
         }
         val target = if (nightVisionStars) 1f else 0f
         if (nightFraction.value == target) return@LaunchedEffect
-        if (!systemMode.animatorEnabled) {
+        if (!systemMode.motionEnabled) {
             nightFraction.snapTo(target)
         } else {
             val duration = if (target > nightFraction.value) {
@@ -220,8 +223,11 @@ internal fun StarMapCanvas(
         statusColors,
         motifIds,
         statusIcons,
+        statusIconOverrides,
         customStarVisuals,
         whisperIds,
+        motherIds,
+        showStatusArcs,
     ) {
         buildStarMapScene(
             snapshot = snapshot,
@@ -232,8 +238,11 @@ internal fun StarMapCanvas(
             statusColors = statusColors,
             motifIds = motifIds,
             statusIcons = statusIcons,
+            statusIconOverrides = statusIconOverrides,
             customStarVisuals = customStarVisuals,
             whisperIds = whisperIds,
+            motherIds = motherIds,
+            showStatusArcs = showStatusArcs,
         )
     }
     // Monotonic selection blend so idle-dimmed backdrops (focus stage) brighten
@@ -277,27 +286,29 @@ internal fun StarMapCanvas(
             }
         }
     }
-    // Monotonic sweep reveal/retract for the lower motif arc on single-star
-    // toggles (shared geometry and timing across main map and focus stage).
-    val previousMotifIds = remember { mutableStateOf(motifIds) }
+    // Monotonic sweep reveal/retract for the lower arc when one star's motif
+    // or mother membership changes (shared by the main map and focus stage).
+    val lowerArcIds = remember(motifIds, motherIds) { motifIds + motherIds }
+    val previousLowerArcIds = remember { mutableStateOf(lowerArcIds) }
     var motifAnimStarId by remember { mutableStateOf<String?>(null) }
     var motifAnimRemoving by remember { mutableStateOf(false) }
     val motifAnimFraction = remember { Animatable(1f) }
-    LaunchedEffect(motifIds, systemMode.motionEnabled) {
+    LaunchedEffect(lowerArcIds, systemMode.motionEnabled) {
         if (!systemMode.motionEnabled) {
             // Reduced motion always lands on the settled arc, including when
             // the system setting flips while a sweep is in flight.
-            previousMotifIds.value = motifIds
+            val target = if (motifAnimRemoving || lowerArcIds.size < previousLowerArcIds.value.size) 0f else 1f
+            previousLowerArcIds.value = lowerArcIds
             motifAnimStarId = null
             motifAnimRemoving = false
-            motifAnimFraction.snapTo(1f)
+            motifAnimFraction.snapTo(target)
             return@LaunchedEffect
         }
-        val prev = previousMotifIds.value
-        previousMotifIds.value = motifIds
-        if (prev == motifIds) return@LaunchedEffect
-        val added = motifIds - prev
-        val removed = prev - motifIds
+        val prev = previousLowerArcIds.value
+        previousLowerArcIds.value = lowerArcIds
+        if (prev == lowerArcIds) return@LaunchedEffect
+        val added = lowerArcIds - prev
+        val removed = prev - lowerArcIds
         when {
             added.size == 1 && removed.isEmpty() -> {
                 val targetId = added.single()
@@ -485,13 +496,6 @@ internal fun StarMapCanvas(
             ),
         )
     }
-    val orbitLineStyle = remember(resolvedParams.orbitPattern, resolvedParams.orbitWidthDp, densityPx) {
-        CachedLineStyles(
-            pattern = resolvedParams.orbitPattern,
-            nominalWidthPx = resolvedParams.orbitWidthDp * densityPx,
-        )
-    }
-
     Canvas(modifier = modifier.fillMaxSize()) {
         drawStarfieldBackground(
             normalResources = normalResources,
@@ -518,18 +522,17 @@ internal fun StarMapCanvas(
             val dragHairlineWorldPx = StarDragPolicy.overlayHairlineWorldPx(scale)
             val primaryLinkStroke = linkLineStyle.strokeFor(scale)
             val secondaryLinkStroke = secondaryLinkLineStyle.strokeFor(scale)
-            val orbitStroke = orbitLineStyle.strokeFor(scale)
             val markerStroke = Stroke(
                 width = StarMarkerArcs.strokeWidthWorldPx(hairlinePx, densityPx, scale),
                 cap = StrokeCap.Butt,
             )
+            val animMotifId = motifAnimStarId
+            val animMotifRemoving = motifAnimRemoving
+            val animMotifProgress = motifAnimFraction.value
             val effectiveBranchIds = if (selectedBranchIds.isNotEmpty()) selectedBranchIds else retainedBranchIds
             val effectivePeerMotifIds = if (selectedBranchIds.isNotEmpty()) peerMotifIds else retainedPeerMotifIds
             val currentSelectionProgress = selectionBlend.value
             val selectionActive = effectiveBranchIds.isNotEmpty() && currentSelectionProgress > 0f
-            val animMotifId = motifAnimStarId
-            val animMotifRemoving = motifAnimRemoving
-            val animMotifProgress = motifAnimFraction.value
             val preview = dragWorld?.takeIf { draggingId != null }
             // S9 darkroom develop: while a star is landing, its glyph brightens
             // from a dim ember instead of hard-cutting in. Only the developing
@@ -650,7 +653,6 @@ internal fun StarMapCanvas(
                 drawStarGlyph(
                     glyph = glyph,
                     world = world,
-                    orbitStroke = orbitStroke,
                     markerStroke = markerStroke,
                     densityPx = densityPx,
                     markerArcColor = motifArcBaseColor,
@@ -1130,14 +1132,17 @@ private fun DrawScope.drawTickRulers(
 }
 
 /**
- * Flat maturity glyphs: DOT = filled circle, RING = hollow survey ring,
- * CROSSHAIR = two orthogonal axes with a centre gap and butt caps. There is no
- * sparkle, diagonal spike, radial gradient or glow in any variant.
+ * Draws the solid status silhouette first, then the optical marker arcs.
+ * The fill and both arcs use the category-derived [StarGlyph.color] / palette
+ * marker ink (already night-vision mapped). Whisper stars demote the whole
+ * rendering with the shared 0.55 alpha and 0.72 marker-stroke multipliers.
+ *
+ * The upper maturity arc is gated only by [StarGlyph.showStatusArc]; neither
+ * the legacy RING / CROSSHAIR branches nor status-colour overrides return.
  */
 private fun DrawScope.drawStarGlyph(
     glyph: StarGlyph,
     world: Offset,
-    orbitStroke: Stroke,
     markerStroke: Stroke,
     densityPx: Float,
     markerArcColor: Color,
@@ -1148,20 +1153,13 @@ private fun DrawScope.drawStarGlyph(
 ) {
     val alpha = StarWhisperVisual.alpha(glyph.dimBrightness * emphasis * revealAlpha, glyph.isWhisper)
     if (alpha <= 0f) return
-    val r = glyph.radiusPx
-    // Whisper stars thin only their own outlines and marker arcs. Links, selection
-    // rings and every other star keep their original strokes.
-    val orbitStrokeForGlyph = if (glyph.isWhisper) {
-        Stroke(
-            width = StarWhisperVisual.strokeWidth(orbitStroke.width, isWhisper = true),
-            miter = orbitStroke.miter,
-            cap = orbitStroke.cap,
-            join = orbitStroke.join,
-            pathEffect = orbitStroke.pathEffect,
-        )
-    } else {
-        orbitStroke
-    }
+    drawStatusGlyph(
+        icon = glyph.iconOverride ?: StarStatusIcon.DOT,
+        center = world,
+        unit = glyph.radiusPx / 7f,
+        color = glyph.color,
+        alpha = alpha,
+    )
     val markerStrokeForGlyph = if (glyph.isWhisper) {
         Stroke(
             width = StarWhisperVisual.strokeWidth(markerStroke.width, isWhisper = true),
@@ -1173,92 +1171,11 @@ private fun DrawScope.drawStarGlyph(
     } else {
         markerStroke
     }
-    val iconOverride = glyph.iconOverride
-    if (iconOverride != null) {
-        when (iconOverride) {
-            StarStatusIcon.DOT -> {
-                drawCircle(color = glyph.color, radius = r, center = world, alpha = alpha)
-            }
-            StarStatusIcon.RING -> {
-                drawCircle(
-                    color = glyph.color,
-                    radius = r,
-                    center = world,
-                    alpha = alpha,
-                    style = orbitStrokeForGlyph,
-                )
-            }
-            StarStatusIcon.CORE_RING -> {
-                drawCircle(
-                    color = glyph.color,
-                    radius = r,
-                    center = world,
-                    alpha = alpha,
-                    style = orbitStrokeForGlyph,
-                )
-                drawCircle(
-                    color = glyph.color,
-                    radius = (r * 0.42f).coerceAtLeast(1f),
-                    center = world,
-                    alpha = alpha,
-                )
-            }
-        }
-    } else when (glyph.shape) {
-        StarGlyphShape.DOT -> {
-            drawCircle(color = glyph.color, radius = r, center = world, alpha = alpha)
-        }
-        StarGlyphShape.RING -> {
-            drawCircle(
-                color = glyph.color,
-                radius = r,
-                center = world,
-                alpha = alpha,
-                style = orbitStrokeForGlyph,
-            )
-        }
-        StarGlyphShape.CROSSHAIR -> {
-            val arm = r * STAR_CROSSHAIR_ARM_FACTOR
-            val gap = r * STAR_CROSSHAIR_GAP_FACTOR
-            drawLine(
-                color = glyph.color,
-                start = Offset(world.x - arm, world.y),
-                end = Offset(world.x - gap, world.y),
-                strokeWidth = orbitStrokeForGlyph.width,
-                cap = StrokeCap.Butt,
-                alpha = alpha,
-            )
-            drawLine(
-                color = glyph.color,
-                start = Offset(world.x + gap, world.y),
-                end = Offset(world.x + arm, world.y),
-                strokeWidth = orbitStrokeForGlyph.width,
-                cap = StrokeCap.Butt,
-                alpha = alpha,
-            )
-            drawLine(
-                color = glyph.color,
-                start = Offset(world.x, world.y - arm),
-                end = Offset(world.x, world.y - gap),
-                strokeWidth = orbitStrokeForGlyph.width,
-                cap = StrokeCap.Butt,
-                alpha = alpha,
-            )
-            drawLine(
-                color = glyph.color,
-                start = Offset(world.x, world.y + gap),
-                end = Offset(world.x, world.y + arm),
-                strokeWidth = orbitStrokeForGlyph.width,
-                cap = StrokeCap.Butt,
-                alpha = alpha,
-            )
-        }
-    }
-    val hasStatusArc = glyph.statusColor != null
+    val hasStatusArc = glyph.showStatusArc
     val hasMotifArc = motifColorOverride != null && motifSweepFraction > 0f
     if (hasStatusArc || hasMotifArc) {
-        val markerRadius = StarMarkerArcs.markerRadiusPx(r, densityPx)
-        if (glyph.statusColor != null) {
+        val markerRadius = StarMarkerArcs.markerRadiusPx(glyph.radiusPx, densityPx)
+        if (hasStatusArc) {
             drawMarkerArc(
                 world = world,
                 radius = markerRadius,
@@ -1286,7 +1203,7 @@ private fun DrawScope.drawStarGlyph(
     }
 }
 
-/** Shared hairline arc helper for both upper status marks and lower motif marks. */
+/** Shared hairline arc helper for the upper status mark and lower motif mark. */
 private fun DrawScope.drawMarkerArc(
     world: Offset,
     radius: Float,

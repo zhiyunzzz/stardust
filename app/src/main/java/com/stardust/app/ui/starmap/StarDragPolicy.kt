@@ -292,6 +292,13 @@ internal class StarTapArbiter(
     var pendingTap: PendingTap? = null
         private set
 
+    /**
+     * Hit star id of the first tap while a second DOWN is pairing with it
+     * (null means the first tap was on blank space, or no pair is pending).
+     */
+    var firstTapHitStarId: String? = null
+        private set
+
     private var awaitingSecondUp = false
     private var nextToken = 0L
 
@@ -305,6 +312,7 @@ internal class StarTapArbiter(
             (position - earlier.upPosition).getDistance() <= slopPx.coerceAtLeast(0f) + 1e-3f
         return if (withinTime && withinSlop) {
             awaitingSecondUp = true
+            firstTapHitStarId = earlier.hitStarId
             DownResolution.SecondTapCandidate
         } else {
             DownResolution.PreviousSingle(earlier)
@@ -318,6 +326,7 @@ internal class StarTapArbiter(
     ): TapUpResolution {
         if (awaitingSecondUp) {
             awaitingSecondUp = false
+            firstTapHitStarId = null
             pendingTap = null
             return TapUpResolution.DoubleTap
         }
@@ -349,6 +358,7 @@ internal class StarTapArbiter(
     fun reset() {
         pendingTap = null
         awaitingSecondUp = false
+        firstTapHitStarId = null
     }
 
     private fun finiteOffset(offset: Offset): Boolean =

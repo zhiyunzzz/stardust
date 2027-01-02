@@ -1,13 +1,13 @@
 .darkroom {
-  --dr-canvas: #050607;
-  --dr-rail: #08090C;
-  --dr-panel: #101216;
-  --dr-elevated: #16181E;
-  --dr-ink: #E9EBEF;
-  --dr-ink-2: #969DAA;
-  --dr-ink-3: #7E8694;
-  --dr-hair: #FFFFFF12;
-  --dr-hair-strong: #FFFFFF24;
+  --dr-canvas: #040507;
+  --dr-rail: #06080B;
+  --dr-panel: #0E1015;
+  --dr-elevated: #14171E;
+  --dr-ink: #DCE1EA;
+  --dr-ink-2: #8F98A8;
+  --dr-ink-3: #788296;
+  --dr-hair: #1D2129;
+  --dr-hair-strong: #2A303B;
   --dr-danger-stroke: #A84440;
   --dr-danger-text: #CC625D;
   --dr-signal: #7F9B8B;
@@ -60,7 +60,7 @@
   align-items: stretch;
   gap: 8px;
   padding: 0 12px 0 0;
-  background: #0B0D11;
+  background: var(--dr-panel);
   border-bottom: 1px solid var(--dr-hair-strong);
 }
 
@@ -207,7 +207,7 @@
   overflow-y: auto;
   background: var(--dr-rail);
   scrollbar-width: thin;
-  scrollbar-color: #FFFFFF24 transparent;
+  scrollbar-color: var(--dr-hair-strong) transparent;
 }
 
 .darkroom-left {
@@ -230,7 +230,7 @@
   padding: 20px 26px 48px;
   background: var(--dr-canvas);
   scrollbar-width: thin;
-  scrollbar-color: #FFFFFF24 transparent;
+  scrollbar-color: var(--dr-hair-strong) transparent;
 }
 
 .darkroom-content {
@@ -723,7 +723,7 @@
   width: 100%;
   min-width: 80px;
   height: 48px;
-  accent-color: #E9EBEF;
+  accent-color: var(--dr-ink);
   cursor: pointer;
 }
 
@@ -781,7 +781,7 @@
 }
 
 .dr-check:checked::before {
-  background: #E9EBEF;
+  background: var(--dr-ink);
 }
 
 .dr-check:checked::after {
@@ -1072,7 +1072,7 @@
     position: fixed;
     inset: var(--dr-topbar) 0 0 0;
     z-index: 103;
-    background: #050607;
+    background: var(--dr-canvas);
   }
 
   .dr-pair {

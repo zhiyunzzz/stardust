@@ -139,12 +139,12 @@ class ThemeStorageTest {
         assertEquals("#B85E58", spec.string("nightVision.accent.primary"))
         assertEquals("#120606", spec.string("nightVision.accent.onPrimary"))
         assertEquals("#A84440", spec.string("nightVision.danger.stroke"))
-        assertEquals("#CC625D", spec.string("nightVision.danger.text"))
+        assertEquals("#C77A74", spec.string("nightVision.danger.text"))
         assertEquals("#8C3F3A", spec.string("nightVision.starRamp.low"))
         assertEquals("#CB6F68", spec.string("nightVision.starRamp.high"))
         assertEquals(0.30, spec.number("nightVision.starRamp.luminanceMin"), 0.0)
         assertEquals(0.72, spec.number("nightVision.starRamp.luminanceMax"), 0.0)
-        assertEquals("#7E8694", spec.string("palette.text.muted"))
+        assertEquals("#788296", spec.string("palette.text.muted"))
         assertEquals(spec.canonicalJson(), ThemeRepository(defaults, ThemeFileStore(dir, defaults)).current().spec.canonicalJson())
     }
 
@@ -299,5 +299,84 @@ class ThemeStorageTest {
         invalid as ThemePackDecodeResult.Invalid
         assertTrue(invalid.violations.any { it.code == "CONTRAST_BELOW_AA" && it.path == "$.palette.text.muted" })
         assertNotNull(invalid.message)
+    }
+
+    @Test
+    fun storedLegacyNightVisionDangerTextLoadsCanonicallyWithoutRewritingFile() {
+        val dir = tempDir()
+        val legacy = replace(
+            defaults.preset("nightVision")!!.spec.toJson(),
+            listOf("nightVision", "danger", "text"),
+            JsonValue.Str("#cc625d"),
+        )
+        val envelope = JsonValue.Obj(
+            linkedMapOf(
+                "formatVersion" to JsonValue.Num(1.0),
+                "revision" to JsonValue.Num(7.0),
+                "spec" to legacy,
+            ),
+        )
+        val themeFile = File(dir, ThemeFileStore.THEME_FILE_NAME)
+        val before = StardustJson.stringify(envelope)
+        themeFile.writeText(before)
+
+        val repository = ThemeRepository(defaults, ThemeFileStore(dir, defaults))
+        val record = ThemeFileStore(dir, defaults).load().record
+        assertNotNull(record)
+        assertEquals(7L, repository.current().version)
+        assertEquals("#C77A74", repository.current().spec.string("nightVision.danger.text"))
+        assertEquals("#C77A74", record!!.spec.string("nightVision.danger.text"))
+        assertNull(repository.current().diagnostic)
+        assertEquals("loading must not rewrite the legacy file", before, themeFile.readText())
+        assertEquals(listOf(ThemeFileStore.THEME_FILE_NAME), dir.list()!!.toList())
+    }
+
+    @Test
+    fun legacyNightVisionDangerTextIsAcceptedByEnvelopeAndBareThemePackImport() {
+        val legacy = replace(
+            defaults.preset("nightVision")!!.spec.toJson(),
+            listOf("nightVision", "danger", "text"),
+            JsonValue.Str("#CC625D"),
+        )
+        val envelope = ThemePackCodec.decode(ThemePackCodec.encode(ThemeSpec.fromJson(legacy), 42L), defaults)
+        assertTrue(envelope is ThemePackDecodeResult.Ok)
+        envelope as ThemePackDecodeResult.Ok
+        assertEquals("#C77A74", envelope.pack.spec.string("nightVision.danger.text"))
+        assertEquals(42L, envelope.pack.exportedAt)
+
+        val bare = ThemePackCodec.decode(StardustJson.stringify(legacy), defaults)
+        assertTrue(bare is ThemePackDecodeResult.Ok)
+        bare as ThemePackDecodeResult.Ok
+        assertEquals("#C77A74", bare.pack.spec.string("nightVision.danger.text"))
+        assertNull(bare.pack.exportedAt)
+    }
+
+    @Test
+    fun nonLegacyNightVisionDangerTextIsStillRejectedOnLoadAndImport() {
+        val invalid = replace(
+            defaults.preset("nightVision")!!.spec.toJson(),
+            listOf("nightVision", "danger", "text"),
+            JsonValue.Str("#00FF00"),
+        )
+        val bare = ThemePackCodec.decode(StardustJson.stringify(invalid), defaults)
+        assertTrue(bare is ThemePackDecodeResult.Invalid)
+        assertTrue((bare as ThemePackDecodeResult.Invalid).violations.any { it.path == "$.nightVision.danger.text" })
+
+        val dir = tempDir()
+        val envelope = JsonValue.Obj(
+            linkedMapOf(
+                "formatVersion" to JsonValue.Num(1.0),
+                "revision" to JsonValue.Num(3.0),
+                "spec" to invalid,
+            ),
+        )
+        val themeFile = File(dir, ThemeFileStore.THEME_FILE_NAME)
+        val before = StardustJson.stringify(envelope)
+        themeFile.writeText(before)
+        val loaded = ThemeFileStore(dir, defaults).load()
+        assertNull(loaded.record)
+        assertEquals("THEME_FILE_CORRUPT", loaded.diagnostic!!.code)
+        assertEquals(before, themeFile.readText())
+        assertTrue(dir.list()!!.any { it.startsWith("theme.corrupt.") })
     }
 }

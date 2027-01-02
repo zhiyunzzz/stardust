@@ -25,21 +25,57 @@ class ThemeSchemaTest {
 
     @Test fun presetAnchorsMatchUserApprovedPalette() {
         fun spec(id: String) = defaults.preset(id)!!.spec
-        assertEquals("#050607", spec("obsidian").string("palette.background.top"))
-        assertEquals("#0B0D11", spec("obsidian").string("palette.background.bottom"))
-        assertEquals("#101216", spec("obsidian").string("palette.surface.sheet"))
-        assertEquals("#16181E", spec("obsidian").string("palette.surface.elevated"))
+        assertEquals("#040507", spec("obsidian").string("palette.background.canvas"))
+        assertEquals("#050608", spec("obsidian").string("palette.background.top"))
+        assertEquals("#06080B", spec("obsidian").string("palette.background.mid"))
+        assertEquals("#080A0D", spec("obsidian").string("palette.background.bottom"))
+        assertEquals("#0E1015", spec("obsidian").string("palette.surface.sheet"))
+        assertEquals("#14171E", spec("obsidian").string("palette.surface.elevated"))
+        assertEquals("#090B0F", spec("obsidian").string("palette.surface.recessed"))
+        assertEquals("#1D2129", spec("obsidian").string("palette.line.hairline"))
+        assertEquals("#2A303B", spec("obsidian").string("palette.line.hairlineStrong"))
+        assertEquals("#DCE1EA", spec("obsidian").string("palette.text.primary"))
+        assertEquals("#8F98A8", spec("obsidian").string("palette.text.secondary"))
+        assertEquals("#788296", spec("obsidian").string("palette.text.muted"))
+        assertEquals("#CC625D", spec("obsidian").string("palette.danger.text"))
+        assertEquals("#475567", spec("obsidian").string("palette.primaryAction.enabledFill"))
+        assertEquals("#3E4A5A", spec("obsidian").string("palette.primaryAction.pressedFill"))
+        assertEquals("#252B35", spec("obsidian").string("palette.primaryAction.disabledBorder"))
+        assertEquals("#626B7A", spec("obsidian").string("palette.primaryAction.disabledInk"))
         assertEquals("#D8DCE4", spec("obsidian").string("palette.line.link"))
-        assertEquals("#0A0D11", spec("silverGelatin").string("palette.background.top"))
-        assertEquals("#10151B", spec("silverGelatin").string("palette.background.bottom"))
-        assertEquals("#161B22", spec("silverGelatin").string("palette.surface.sheet"))
-        assertEquals("#1C222B", spec("silverGelatin").string("palette.surface.elevated"))
+        assertEquals("#1A2029", spec("obsidian").string("palette.selection.fill"))
+        assertEquals("#212834", spec("obsidian").string("palette.selection.pressFill"))
+        assertEquals("#7D8AA0", spec("obsidian").string("palette.selection.outline"))
+        assertEquals("#8EA4C8", spec("obsidian").string("palette.selection.indicatorBar"))
+        assertEquals("#080B0F", spec("silverGelatin").string("palette.background.top"))
+        assertEquals("#0C1116", spec("silverGelatin").string("palette.background.bottom"))
+        assertEquals("#11161D", spec("silverGelatin").string("palette.surface.sheet"))
+        assertEquals("#181F28", spec("silverGelatin").string("palette.surface.elevated"))
+        assertEquals("#0B0F15", spec("silverGelatin").string("palette.surface.recessed"))
+        assertEquals("#1C2530", spec("silverGelatin").string("palette.line.hairline"))
+        assertEquals("#E3EBF1", spec("silverGelatin").string("palette.text.primary"))
+        assertEquals("#8797A6", spec("silverGelatin").string("palette.text.muted"))
+        assertEquals("#4B5B6E", spec("silverGelatin").string("palette.primaryAction.enabledFill"))
+        assertEquals("#425061", spec("silverGelatin").string("palette.primaryAction.pressedFill"))
+        assertEquals("#2B3644", spec("silverGelatin").string("palette.primaryAction.disabledBorder"))
+        assertEquals("#6E7C8B", spec("silverGelatin").string("palette.primaryAction.disabledInk"))
         assertEquals("#93A9C6", spec("silverGelatin").string("palette.line.link"))
-        assertEquals("#090705", spec("amberObservatory").string("palette.background.top"))
-        assertEquals("#0F0B08", spec("amberObservatory").string("palette.background.bottom"))
-        assertEquals("#17120E", spec("amberObservatory").string("palette.surface.sheet"))
-        assertEquals("#1F1813", spec("amberObservatory").string("palette.surface.elevated"))
+        assertEquals("#1A222C", spec("silverGelatin").string("palette.selection.fill"))
+        assertEquals("#7F95AC", spec("silverGelatin").string("palette.selection.outline"))
+        assertEquals("#9FBBD6", spec("silverGelatin").string("palette.selection.indicatorBar"))
+        assertEquals("#070504", spec("amberObservatory").string("palette.background.top"))
+        assertEquals("#0B0806", spec("amberObservatory").string("palette.background.bottom"))
+        assertEquals("#110D0A", spec("amberObservatory").string("palette.surface.sheet"))
+        assertEquals("#18130F", spec("amberObservatory").string("palette.surface.elevated"))
+        assertEquals("#0B0806", spec("amberObservatory").string("palette.surface.recessed"))
+        assertEquals("#6B5A45", spec("amberObservatory").string("palette.primaryAction.enabledFill"))
+        assertEquals("#5E4F3C", spec("amberObservatory").string("palette.primaryAction.pressedFill"))
+        assertEquals("#352C23", spec("amberObservatory").string("palette.primaryAction.disabledBorder"))
+        assertEquals("#7C6E5B", spec("amberObservatory").string("palette.primaryAction.disabledInk"))
         assertEquals("#CDA97A", spec("amberObservatory").string("palette.line.link"))
+        assertEquals("#231C16", spec("amberObservatory").string("palette.selection.fill"))
+        assertEquals("#B79A76", spec("amberObservatory").string("palette.selection.outline"))
+        assertEquals("#C8A882", spec("amberObservatory").string("palette.selection.indicatorBar"))
         assertEquals("nightVision", spec("nightVision").appearance)
         assertEquals("#D8DCE4", spec("nightVision").string("palette.line.link")) // Obsidian stored palette retained
     }
@@ -50,10 +86,34 @@ class ThemeSchemaTest {
         assertEquals("#B85E58", nv.string("nightVision.accent.primary"))
         assertEquals("#120606", nv.string("nightVision.accent.onPrimary"))
         assertEquals("#A84440", nv.string("nightVision.danger.stroke"))
+        assertEquals("#C77A74", nv.string("nightVision.text.primary"))
+        assertEquals("#C77A74", nv.string("nightVision.danger.text"))
         val edited = replace(nv.toJson(), "nightVision", "text", "muted", JsonValue.Str("#FF0000"))
         val result = ThemeValidator.validate(edited, defaults)
         assertFalse(result.ok)
         assertTrue(result.violations.any { it.code == "LOCKED_VALUE" && it.path == "$.nightVision.text.muted" })
+    }
+
+    @Test fun olderSpecsWithoutOptionalRecessedAndPrimaryActionStillValidate() {
+        val base = defaults.baseline.toJson()
+        val legacy = replace(base, "palette", "surface", JsonValue.Obj(
+            base.fields.getValue("palette").asObject()!!.fields.getValue("surface").asObject()!!.fields - "recessed",
+        ))
+        val legacyPalette = legacy.fields.getValue("palette").asObject()!!
+        val withoutAction = JsonValue.Obj(
+            legacy.fields + ("palette" to JsonValue.Obj(legacyPalette.fields - "primaryAction")),
+        )
+        val result = ThemeValidator.validate(withoutAction, defaults)
+        assertTrue("legacy spec must stay importable: ${result.violations}", result.ok)
+        assertEquals(null, result.spec!!.stringOrNull("palette.surface.recessed"))
+        assertEquals(null, result.spec!!.stringOrNull("palette.primaryAction.enabledFill"))
+        // The strict structural baseline still requires the canonical keys on preset output.
+        assertFalse(
+            ThemeValidator.validate(
+                replace(base, "palette", "primaryAction", "enabledFill", JsonValue.Str("not-a-colour")),
+                defaults,
+            ).ok,
+        )
     }
 
     @Test fun schemaRejectsMissingUnknownWrongTypeAndBadVersion() {

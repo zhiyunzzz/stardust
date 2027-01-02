@@ -45,7 +45,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -56,6 +55,9 @@ import com.stardust.app.AppContainer
 import com.stardust.app.core.capture.QuickCaptureDraftStore
 import com.stardust.app.core.motif.StarMotifPreferences
 import com.stardust.app.core.roles.StarRolePreferences
+import com.stardust.app.core.settings.CanvasGestureMode
+import com.stardust.app.core.settings.EmptyReticleStyle
+import com.stardust.app.core.settings.TouchEffectMode
 import com.stardust.app.core.status.StarStatusConfig
 import com.stardust.app.core.status.StarStatusPreferences
 import com.stardust.app.core.time.AppClock
@@ -83,6 +85,8 @@ import com.stardust.app.ui.icons.StardustIcons
 import com.stardust.app.ui.list.StarExplorerScreen
 import com.stardust.app.ui.settings.StardustSettingsScreen
 import com.stardust.app.ui.settings.ThemeSettingsScreen
+import com.stardust.app.ui.settings.EmptyReticleResources
+import com.stardust.app.ui.settings.rememberStardustHapticFeedback
 import com.stardust.app.ui.timelapse.StarTimelapseScreen
 import com.stardust.app.ui.theme.StardustTheme
 import com.stardust.app.ui.theme.StardustType
@@ -133,16 +137,18 @@ fun StarMapRoute(
     val whisperIds by container.rolePreferences.whisperIds.collectAsStateWithLifecycle()
     val themeSpec = themeState.spec
     val themeParams = remember(themeSpec) { themeSpec.starfieldParams() }
+    val settings by container.settingsPreferences.settings.collectAsStateWithLifecycle()
 
     var nowMillis by remember { mutableLongStateOf(container.clock.nowMillis()) }
     val systemMode = rememberStarfieldSystemMode()
-    val snapshot = remember(stars, nowMillis, applyDimming, themeParams.dormancy) {
+    val snapshot = remember(stars, nowMillis, applyDimming, themeParams.dormancy, whisperIds, settings.dimAfter30Days) {
         StarRenderSnapshot.build(
             stars = stars,
             nowMillis = nowMillis,
             dimAfterMillis = themeParams.dormancy.windowDays.toLong() * 24L * 60L * 60L * 1000L,
-            applyDimming = applyDimming,
+            applyDimming = applyDimming && settings.dimAfter30Days,
             dormancy = themeParams.dormancy,
+            whisperIds = whisperIds,
         )
     }
 
@@ -204,6 +210,10 @@ fun StarMapRoute(
             rolePreferences = container.rolePreferences,
             motherIds = motherIds,
             whisperIds = whisperIds,
+            canvasGestureMode = settings.canvasGestureMode,
+            touchEffectMode = settings.touchEffectMode,
+            quickCaptureDefaultCategoryId = settings.quickCaptureDefaultCategoryId,
+            emptyReticleStyle = settings.emptyReticleStyle,
         )
     }
 }
@@ -238,10 +248,14 @@ internal fun StarMapScreen(
     rolePreferences: StarRolePreferences? = null,
     motherIds: Set<String> = emptySet(),
     whisperIds: Set<String> = emptySet(),
+    canvasGestureMode: CanvasGestureMode = CanvasGestureMode.SINGLE_TAP,
+    touchEffectMode: TouchEffectMode = TouchEffectMode.SUBTLE,
+    quickCaptureDefaultCategoryId: String? = null,
+    emptyReticleStyle: EmptyReticleStyle = EmptyReticleStyle.DEFAULT,
 ) {
     val colors = StardustTheme.colors
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptic = rememberStardustHapticFeedback()
     val scope = rememberCoroutineScope()
 
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
@@ -303,6 +317,7 @@ internal fun StarMapScreen(
     val currentSnapshot by rememberUpdatedState(snapshot)
     val currentStars by rememberUpdatedState(stars)
     val currentDensityPx by rememberUpdatedState(density.density)
+    val currentGestureMode by rememberUpdatedState(canvasGestureMode)
 
     var selectedId by remember { mutableStateOf<String?>(null) }
     var previewStarId by remember { mutableStateOf<String?>(null) }
@@ -651,6 +666,7 @@ internal fun StarMapScreen(
                 stars = stars,
                 categories = categories,
                 systemMode = systemMode,
+                statusConfig = statusConfig,
                 onBack = { timelapseOpen = false },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -699,30 +715,18 @@ internal fun StarMapScreen(
                         selectedBranchIds = selectedBranchIds,
                         selectedStarId = selectedId,
                         motifIds = motifIds,
+                        statusIcons = statusConfig.icons,
+                        statusIconOverrides = statusConfig.starIconOverrides(),
+                        showStatusArcs = true,
                         peerMotifIds = peerMotifIds,
                         whisperIds = whisperIds,
+                        motherIds = motherIds,
                         draggingId = dragState?.starId,
                         dragWorld = dragState?.currentWorld,
                         dragTarget = dragTarget,
                         snapConfirmation = snapConfirmation,
                         develop = developFlight,
                         ambientNanos = ambientNanos,
-                        statusColors = remember(statusConfig) {
-                            statusConfig.order.associateWith { statusConfig.statusColor(it) }
-                        },
-                        statusIcons = remember(statusConfig) {
-                            statusConfig.order.associateWith { statusConfig.icon(it) }
-                        },
-                        customStarVisuals = remember(statusConfig) {
-                            buildMap {
-                                for ((starId, customId) in statusConfig.starCustomStatus) {
-                                    val custom = statusConfig.customStatusById(customId) ?: continue
-                                    val color = parseCategoryColorHex(custom.colorHex)
-                                        ?: statusConfig.statusColor(custom.baseStatus)
-                                    put(starId, color to custom.icon)
-                                }
-                            }
-                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("star-map-canvas")
@@ -761,7 +765,11 @@ internal fun StarMapScreen(
                                             selectedId = tap.hitStarId
                                             previewStarId = tap.hitStarId
                                             detailStarId = null
-                                        } else {
+                                        } else if (
+                                            StarCanvasGesturePolicy.clearsSelectionOnBlankSingleTap(
+                                                currentGestureMode,
+                                            )
+                                        ) {
                                             selectedId = null
                                             previewStarId = null
                                             detailStarId = null
@@ -816,6 +824,7 @@ internal fun StarMapScreen(
                                         upPosition: Offset,
                                         upUptimeMillis: Long,
                                     ) {
+                                        val pairedFirstHit = tapArbiter.firstTapHitStarId
                                         when (
                                             val outcome = tapArbiter.onTapUp(
                                                 hitStarId = hitAtUp,
@@ -825,10 +834,29 @@ internal fun StarMapScreen(
                                         ) {
                                             StarTapArbiter.TapUpResolution.DoubleTap -> {
                                                 cancelPendingTapTimer()
-                                                userViewport.value = null
-                                                selectedId = null
-                                                previewStarId = null
-                                                detailStarId = null
+                                                val blankPair = pairedFirstHit == null && hitAtUp == null
+                                                if (
+                                                    StarCanvasGesturePolicy.resetsViewportOnDoubleTap(
+                                                        currentGestureMode,
+                                                        blankPair,
+                                                    )
+                                                ) {
+                                                    userViewport.value = null
+                                                    selectedId = null
+                                                    previewStarId = null
+                                                    detailStarId = null
+                                                } else {
+                                                    val starId =
+                                                        StarCanvasGesturePolicy.selectsStarOnDoubleTap(
+                                                            currentGestureMode,
+                                                            hitAtUp,
+                                                        )
+                                                    if (starId != null) {
+                                                        selectedId = starId
+                                                        previewStarId = starId
+                                                        detailStarId = null
+                                                    }
+                                                }
                                             }
                                             is StarTapArbiter.TapUpResolution.PendingSingle -> {
                                                 schedulePendingTap(outcome.tap)
@@ -1490,7 +1518,8 @@ internal fun StarMapScreen(
                         onConfirm = handleBlankPressConfirm,
                         onFocus = onFocus,
                         onFinished = { blankPress = null },
-                        motionEnabled = systemMode.motionEnabled,
+                        motionEnabled = systemMode.motionEnabled &&
+                            touchEffectMode == TouchEffectMode.SUBTLE,
                     )
 
                     StarMapCameraReadout(
@@ -1509,6 +1538,9 @@ internal fun StarMapScreen(
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(bottom = 36.dp),
+                            drawableRes = EmptyReticleResources.drawableRes(
+                                emptyReticleStyle,
+                            ),
                         )
                     }
 
@@ -1526,16 +1558,16 @@ internal fun StarMapScreen(
                                 .graphicsLayer { alpha = fitAllAlpha }
                                 .border(
                                     width = stardustHairline(),
-                                    color = colors.hairline,
+                                    color = colors.hairlineStrong,
                                     shape = CircleShape,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             StardustIconButton(
                                 icon = StardustIcons.FitAll,
-                                contentDescription = "适应全部星点",
+                                contentDescription = "回正并适应全部星点",
                                 onClick = { userViewport.value = null },
-                                tint = colors.textSecondary,
+                                tint = colors.textPrimary,
                             )
                         }
                     }
@@ -1620,6 +1652,7 @@ internal fun StarMapScreen(
                     content = previewStar.content,
                     statusConfig = statusConfig,
                     isMotif = previewStar.id in motifIds,
+                    isMother = previewStar.id in motherIds,
                     onDismiss = {
                         previewStarId = null
                         selectedId = null
@@ -1648,8 +1681,7 @@ internal fun StarMapScreen(
                     onToggleMotif = motifPreferences?.let { prefs -> { id -> prefs.toggle(id) } },
                     motherIds = motherIds,
                     whisperIds = whisperIds,
-                    onSetMother = rolePreferences?.let { prefs -> { id, marked -> prefs.setMother(id, marked) } },
-                    onSetWhisper = rolePreferences?.let { prefs -> { id, marked -> prefs.setWhisper(id, marked) } },
+                    onSetRoles = rolePreferences?.let { prefs -> { id, mother, whisper -> prefs.setRoles(id, mother, whisper) } },
                     onSelectStar = { nextId ->
                         selectedId = nextId
                         previewStarId = null
@@ -1702,6 +1734,7 @@ internal fun StarMapScreen(
             if (namingStar != null) {
                 StarNamingDialog(
                     star = namingStar,
+                    motionEnabled = systemMode.motionEnabled,
                     onDismiss = { namingStarId = null },
                     onSave = { name ->
                         namingStarId = null
@@ -1755,6 +1788,8 @@ internal fun StarMapScreen(
                     clock = clock,
                     statusConfig = statusConfig,
                     rolePreferences = rolePreferences,
+                    defaultCategoryId = quickCaptureDefaultCategoryId,
+                    motionEnabled = systemMode.motionEnabled,
                     onDismiss = { quickCaptureOpen = false },
                     onSaved = { star ->
                         quickCaptureOpen = false
@@ -1786,6 +1821,7 @@ internal fun StarMapScreen(
                     statusConfig = statusConfig,
                     motifIds = motifIds,
                     rolePreferences = rolePreferences,
+                    motherIds = motherIds,
                     whisperIds = whisperIds,
                     modifier = Modifier.fillMaxSize(),
                 )

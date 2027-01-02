@@ -92,13 +92,52 @@ internal fun paletteFromThemeSpec(spec: ThemeSpec, nightVision: Boolean): Stardu
     } else {
         parseSpecColor(spec.string("palette.line.link"))
     }
+    val surfaceSheet = color("surface.sheet")
+    val surfaceRecessed = if (nightVision) {
+        color("background.top")
+    } else {
+        spec.stringOrNull("palette.surface.recessed")?.let(::parseSpecColor)
+            ?: blendSrgb(color("background.top"), surfaceSheet, 0.40f)
+    }
+    val primaryAction = if (nightVision) {
+        null
+    } else {
+        val keys = listOf(
+            "enabledFill", "enabledBorder", "enabledInk",
+            "pressedFill", "pressedBorder", "pressedInk",
+            "disabledBorder", "disabledInk",
+        )
+        if (keys.all { spec.stringOrNull("palette.primaryAction.$it") != null }) {
+            StardustPrimaryActionTone(
+                enabledFill = color("primaryAction.enabledFill"),
+                enabledBorder = color("primaryAction.enabledBorder"),
+                enabledInk = color("primaryAction.enabledInk"),
+                pressedFill = color("primaryAction.pressedFill"),
+                pressedBorder = color("primaryAction.pressedBorder"),
+                pressedInk = color("primaryAction.pressedInk"),
+                disabledBorder = color("primaryAction.disabledBorder"),
+                disabledInk = color("primaryAction.disabledInk"),
+            )
+        } else {
+            null
+        }
+    }
+    val selectionKeys = listOf(
+        "fill", "pressFill", "outline", "indicatorBar", "disabledBorder", "disabledText",
+    )
+    val selection = if (nightVision || !selectionKeys.all { spec.stringOrNull("palette.selection.$it") != null }) {
+        null
+    } else {
+        selectionKeys.map { color("selection.$it") }
+    }
     return base.copy(
         isNightVision = nightVision,
         backgroundTop = color("background.top"),
         backgroundMid = color("background.mid"),
         backgroundBottom = color("background.bottom"),
-        surfaceSheet = color("surface.sheet"),
+        surfaceSheet = surfaceSheet,
         surfaceElevated = color("surface.elevated"),
+        surfaceRecessed = surfaceRecessed,
         scrim = color("surface.scrim"),
         hairline = color("line.hairline"),
         hairlineStrong = color("line.hairlineStrong"),
@@ -115,6 +154,13 @@ internal fun paletteFromThemeSpec(spec: ThemeSpec, nightVision: Boolean): Stardu
         starUncategorized = parseSpecColor(spec.string("palette.stars.uncategorized")),
         starMinerals = spec.stringList("palette.stars.minerals").map(::parseSpecColor),
         starNightBlend = if (nightVision) 1f else 0f,
+        primaryAction = primaryAction,
+        selectionToneFill = if (nightVision) base.selectionToneFill else selection?.get(0),
+        selectionTonePressFill = if (nightVision) base.selectionTonePressFill else selection?.get(1),
+        selectionToneOutline = if (nightVision) base.selectionToneOutline else selection?.get(2),
+        selectionToneIndicatorBar = if (nightVision) base.selectionToneIndicatorBar else selection?.get(3),
+        controlDisabledBorder = if (nightVision) base.controlDisabledBorder else selection?.get(4),
+        controlDisabledText = if (nightVision) base.controlDisabledText else selection?.get(5),
     )
 }
 

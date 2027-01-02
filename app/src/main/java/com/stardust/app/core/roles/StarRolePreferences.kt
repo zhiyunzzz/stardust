@@ -209,7 +209,9 @@ class SharedPreferencesStarRoleStore(context: Context) : StarRoleStore {
 
     override fun readWhisperRaw(): String? = prefs.getString(KEY_WHISPER_IDS, null)
 
-    @SuppressLint("ApplySharedPref")
+    // 需要检查 commit() 的布尔返回值：落盘失败时不能发布 StateFlow。
+    // KTX edit(commit = true) 不返回结果，内存读回无法证明已写入磁盘，因此保留显式 commit()。
+    @SuppressLint("ApplySharedPref", "UseKtx")
     override fun writeRoles(motherRaw: String, whisperRaw: String): Boolean {
         val beforeMother = readQuietly(KEY_MOTHER_IDS)
         val beforeWhisper = readQuietly(KEY_WHISPER_IDS)

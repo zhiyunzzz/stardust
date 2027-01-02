@@ -6,6 +6,7 @@ import com.stardust.app.core.theme.DormancyMode
 import com.stardust.app.core.theme.DormancyParams
 import com.stardust.app.core.theme.StarGeometryParams
 import com.stardust.app.core.theme.StarGlyphShape
+import com.stardust.app.core.status.StarStatusIcon
 import com.stardust.app.core.theme.StarLinePattern
 import com.stardust.app.core.theme.StarfieldMath
 import com.stardust.app.core.theme.StarfieldParams
@@ -337,6 +338,45 @@ class StarMapSceneTest {
         assertEquals(0.10f * 0.66f, linkAlphaFor(STAR_DIM_BRIGHTNESS, StarMapEdgeTier.SECONDARY), 1e-6f)
         assertEquals(0.17f * 0.66f, linkAlphaFor(0.675f, StarMapEdgeTier.SECONDARY), 1e-6f)
         assertEquals(0.72f * 0.66f, linkHighlightAlphaFor(1f, StarMapEdgeTier.SECONDARY), 1e-6f)
+    }
+
+    @Test
+    fun buildStarMapScene_passesSolidStatusShapes_andKeepsCategoryTint() {
+        val snapshot = StarRenderSnapshot.build(
+            listOf(
+                star("rawDev", 0f, 0f, category = "dev", status = StarStatus.RAW),
+                star("incubatingDaily", 20f, 0f, category = "daily", status = StarStatus.INCUBATING),
+                star("landedUncategorized", 40f, 0f, status = StarStatus.LANDED),
+                star("customBound", 60f, 0f, category = "dev", status = StarStatus.RAW),
+            ),
+            now,
+        )
+        val icons = mapOf(
+            StarStatus.RAW to StarStatusIcon.CLUSTER,
+            StarStatus.INCUBATING to StarStatusIcon.SPARK_4,
+            StarStatus.LANDED to StarStatusIcon.HEXAGRAM,
+        )
+        val overrides = mapOf("customBound" to StarStatusIcon.BINARY)
+        for (palette in listOf(DeepSpacePalette, NightVisionPalette)) {
+            val baseline = buildStarMapScene(snapshot, categories, palette, densityPx = 3f).stars.associateBy { it.node.id }
+            val scene = buildStarMapScene(
+                snapshot,
+                categories,
+                palette,
+                densityPx = 3f,
+                statusIcons = icons,
+                statusIconOverrides = overrides,
+            )
+            val byId = scene.stars.associateBy { it.node.id }
+            assertEquals(StarStatusIcon.CLUSTER, byId.getValue("rawDev").iconOverride)
+            assertEquals(StarStatusIcon.SPARK_4, byId.getValue("incubatingDaily").iconOverride)
+            assertEquals(StarStatusIcon.HEXAGRAM, byId.getValue("landedUncategorized").iconOverride)
+            assertEquals(StarStatusIcon.BINARY, byId.getValue("customBound").iconOverride)
+            for (id in listOf("rawDev", "incubatingDaily", "landedUncategorized", "customBound")) {
+                // Status/custom shapes never carry colour: every glyph keeps its category tint.
+                assertEquals("$id tint changed by shape-only overrides", baseline.getValue(id).color, byId.getValue(id).color)
+            }
+        }
     }
 
     @Test

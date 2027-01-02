@@ -103,6 +103,8 @@ class FocusSessionController(
     private val loadCategory: suspend (String) -> CategoryEntity?,
     private val loadFocusRecord: suspend (String) -> FocusSessionEntity?,
     private val insertFocusRecord: suspend (FocusSessionEntity) -> Unit,
+    /** 新会话的默认夜视（来自独立设置；缺省 false 与旧行为一致）。 */
+    private val defaultNightVision: () -> Boolean = { false },
 ) {
     private val _state = MutableStateFlow(buildInitialState())
     val state: StateFlow<FocusUiState> = _state.asStateFlow()
@@ -171,7 +173,10 @@ class FocusSessionController(
 
     fun openSetup() {
         if (_state.value.active != null) return
-        _state.value = FocusUiState(phase = FocusPhase.SETUP)
+        _state.value = FocusUiState(
+            phase = FocusPhase.SETUP,
+            draft = FocusDraft(nightVision = defaultNightVision()),
+        )
     }
 
     fun dismissSetup() {
@@ -372,6 +377,20 @@ class FocusSessionController(
             } catch (_: Exception) {
                 // pending flag below reflects the retained snapshot
             }
+            // A snapshot left behind by an earlier session (or one this
+            // session never owned) is not covered by restoreForSession():
+            // with no other focus session running it is a residual that
+            // must be returned now, otherwise DND would stay stuck in
+            // FILTER_NONE after leaving focus.
+            try {
+                if (dndManager.hasPendingSnapshot()) {
+                    dndManager.reconcileResidual()
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // retained snapshot is reported through dndRestorePending
+            }
             val dndPending = try {
                 dndManager.hasPendingSnapshot()
             } catch (_: Exception) {
@@ -441,6 +460,18 @@ class FocusSessionController(
 
     fun dismissSummary() {
         if (_state.value.phase == FocusPhase.SUMMARY) {
+            // Last chance before the summary UI goes away: if DND access was
+            // re-granted while the summary was visible (and ON_RESUME did not
+            // run again), retry returning the residual snapshot here.
+            try {
+                if (dndManager.hasPendingSnapshot()) {
+                    dndManager.reconcileResidual()
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // onAppForegrounded() will retry on the next foreground
+            }
             _state.value = FocusUiState()
         }
     }
